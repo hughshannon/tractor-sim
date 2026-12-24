@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BOULDERS } from '../src/sim/farm';
 import { Field, TileState } from '../src/sim/field';
 import { BOULDER_DAMAGE, Game } from '../src/sim/game';
-import { decodeSave, snapshot } from '../src/sim/save';
+import { SAVE_VERSION, decodeSave, snapshot } from '../src/sim/save';
 
 const forward = { throttle: 1, steer: 0, brake: false };
 const meadow = (g: Game) => g.fields.find((f) => f.id === 5)!;
@@ -94,7 +94,7 @@ describe('boulder fields', () => {
     expect(restored.money).toBe(1234);
     expect(restored.fields).toHaveLength(6);
     expect(meadow(restored).owned).toBe(false);
-    expect(snapshot(restored).version).toBe(4);
+    expect(snapshot(restored).version).toBe(SAVE_VERSION);
   });
 
   it('rejects a save with a crop on a boulder tile', () => {

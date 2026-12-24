@@ -6,6 +6,7 @@ import { FieldView } from './render/fieldView';
 import { DayNight, Lamps } from './render/lighting';
 import { createScene } from './render/scene';
 import { TractorView } from './render/tractorView';
+import { MachineryView } from './render/machineryView';
 import { StandView } from './render/standView';
 import { buildWorld } from './render/worldView';
 import { CROP_IDS } from './sim/crops';
@@ -13,6 +14,7 @@ import { lampsOn } from './sim/daylight';
 import { FarmSaves } from './sim/save';
 import { Bank } from './ui/bank';
 import { Hud } from './ui/hud';
+import { Machinery } from './ui/machinery';
 import { Shop } from './ui/shop';
 import { Silo } from './ui/silo';
 import { Stand } from './ui/stand';
@@ -30,6 +32,7 @@ const { renderer, scene, camera, sun, hemi } = createScene(container);
 const farmLamps = new Lamps();
 buildWorld(scene, game.fields, farmLamps);
 const standView = new StandView(scene, farmLamps);
+const machineryView = new MachineryView(scene, farmLamps);
 const dayNight = new DayNight(scene, sun, hemi);
 let lampLevel = lampsOn(game.time) ? 1 : 0;
 const fieldViews = game.fields.map((f) => {
@@ -48,6 +51,7 @@ const shop = new Shop(uiRoot, game, () => (input.enabled = true));
 const silo = new Silo(uiRoot, game, () => (input.enabled = true));
 const bank = new Bank(uiRoot, game, () => (input.enabled = true));
 const stand = new Stand(uiRoot, game, () => (input.enabled = true));
+const machinery = new Machinery(uiRoot, game, () => (input.enabled = true));
 saveControls(uiRoot, saves, loaded);
 if (loaded.status === 'loaded') hud.toggleHelp(false);
 
@@ -66,11 +70,12 @@ const toggleMute = () => {
 muteBtn.addEventListener('click', toggleMute);
 uiRoot.append(muteBtn);
 
-const panels = { shop, silo, bank, stand };
+const panels = { shop, silo, bank, stand, machinery };
 const openPanel = () => Object.values(panels).find((p) => p.open);
 const paused = () => openPanel() !== undefined || hud.helpVisible;
 
 input.on('Space', () => !paused() && game.toggleLower());
+input.on('KeyX', () => !paused() && game.report(game.toggleHitch()));
 input.on('KeyE', () => {
   const open = openPanel();
   if (open) return open.close();
@@ -115,6 +120,7 @@ function frame(now: number) {
   tractorView.setImplement(game.implement);
   tractorView.update(t, game.lowerAnim, now / 1000);
   for (const v of fieldViews) v.update(dt);
+  machineryView.update(game, dt);
   standView.update(game, now / 1000);
   rig.update(t, dt);
   // Sky, sun/moon (shadow frustum centred on the tractor) and lamps that fade on at dusk.

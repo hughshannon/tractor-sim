@@ -45,7 +45,8 @@ export class TractorView {
   /** Headlight haze cone; hidden in the cab view, where the camera sits inside it. */
   private beam: THREE.Mesh | null = null;
 
-  constructor() {
+  /** Parked tractors are built without lights: they are switched off, and real lights are expensive. */
+  constructor(lights = true) {
     this.paint = new THREE.MeshLambertMaterial({ color: 0xc8302a, flatShading: true });
     const b = this.body;
     const painted = (w: number, h: number, d: number, x: number, y: number, z: number) => {
@@ -103,7 +104,7 @@ export class TractorView {
     this.exhaust.position.set(0.45, 2.2, 1.75);
     b.add(this.exhaust);
     this.root.add(b);
-    this.buildLights();
+    if (lights) this.buildLights();
 
     for (const side of [-1, 1]) {
       const rw = wheel(REAR_R, 0.55);
@@ -217,11 +218,12 @@ export class TractorView {
 }
 
 /** Build implement geometry. The `lift` child is raised/lowered; `spin` rotates (harvester reel). */
-function buildImplement(def: ImplementDef): { group: THREE.Group; lift: THREE.Object3D; spin: THREE.Object3D | null } {
+export function buildImplement(def: ImplementDef, parked = false): { group: THREE.Group; lift: THREE.Object3D; spin: THREE.Object3D | null } {
   const group = new THREE.Group();
   const lift = new THREE.Group();
   group.add(lift);
-  const w = def.width;
+  // A parked sprayer folds its boom so it does not sprawl across the yard.
+  const w = parked && def.kind === 'sprayer' ? 3.6 : def.width;
   const front = def.offset > 0;
   const zBar = def.offset;
   // Drawbar / linkage from the tractor to the implement.
