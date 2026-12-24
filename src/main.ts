@@ -45,7 +45,7 @@ const tractorView = new TractorView();
 scene.add(tractorView.root);
 const rig = new CameraRig(camera, renderer.domElement);
 rig.setCabAnchor(tractorView.eye);
-rig.setObstacles(BUILDINGS.map((b) => b.box), [...canopies, ...game.boulders]);
+rig.setObstacles(BUILDINGS.map((b) => b.box), [...canopies, ...game.boulders, ...machineryView.cover]);
 
 const input = new Input();
 const hud = new Hud(uiRoot, game);
