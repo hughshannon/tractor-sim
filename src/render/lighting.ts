@@ -1,16 +1,9 @@
 import * as THREE from 'three';
 import { nightFactor, sunAngle, sunHeight } from '../sim/daylight';
+import { Sky } from './sky';
+import { createPalette, skyPalette } from './skyPalette';
 import { hash } from './util';
 
-const DAY_SKY = new THREE.Color(0x9fd3f0);
-const DUSK_SKY = new THREE.Color(0xe89a6a);
-const NIGHT_SKY = new THREE.Color(0x0a1224);
-const DAY_HEMI_SKY = new THREE.Color(0xdff2ff);
-const NIGHT_HEMI_SKY = new THREE.Color(0x4a5e8a);
-const DAY_HEMI_GROUND = new THREE.Color(0x5a7a3a);
-const NIGHT_HEMI_GROUND = new THREE.Color(0x1a2418);
-const SUN_NOON = new THREE.Color(0xfff1d6);
-const SUN_LOW = new THREE.Color(0xffa060);
 const MOON = new THREE.Color(0x9fb4ff);
 
 let glowTex: THREE.Texture | null = null;
@@ -88,13 +81,20 @@ export class Lamps {
 export class DayNight {
   private stars: THREE.Points;
   private starMat: THREE.PointsMaterial;
-  private sky = new THREE.Color();
+  private sky = new Sky();
+  private palette = createPalette();
+  private sunDir = new THREE.Vector3();
+  private moonDir = new THREE.Vector3();
+  private lightDir = new THREE.Vector3();
 
   constructor(
     private scene: THREE.Scene,
     private sun: THREE.DirectionalLight,
     private hemi: THREE.HemisphereLight,
   ) {
+    // The dome covers the whole view, so no flat background is needed.
+    scene.background = null;
+    scene.add(this.sky.group);
     const n = 900;
     const pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
@@ -114,32 +114,36 @@ export class DayNight {
     scene.add(this.stars);
   }
 
-  /** Returns the night factor (0 day .. 1 night). */
-  update(time: number, focus: { x: number; z: number }, camera: THREE.Camera): number {
+  /**
+   * `focus` is the point the shadow area is centred on, `seconds` real time for drifting clouds.
+   * Returns the night factor (0 day .. 1 night).
+   */
+  update(time: number, focus: { x: number; z: number }, camera: THREE.Camera, seconds: number): number {
     const night = nightFactor(time);
     const s = sunHeight(time);
-    // Warm horizon glow peaks while the sun is near the horizon.
-    const dusk = Math.max(0, 1 - Math.abs(s) / 0.25) * (1 - night * 0.6);
-
-    this.sky.copy(DAY_SKY).lerp(NIGHT_SKY, night).lerp(DUSK_SKY, dusk * 0.55);
-    (this.scene.background as THREE.Color).copy(this.sky);
-    this.scene.fog!.color.copy(this.sky);
-
-    this.hemi.intensity = 1.4 - 1.05 * night;
-    this.hemi.color.lerpColors(DAY_HEMI_SKY, NIGHT_HEMI_SKY, night);
-    this.hemi.groundColor.lerpColors(DAY_HEMI_GROUND, NIGHT_HEMI_GROUND, night);
+    const pal = skyPalette(s, this.palette);
 
     // The sun travels east (+X) to west (-X), tilted south so shadows keep some length at noon.
-    // At night the same light becomes the moon, opposite the sun.
+    // The moon rides opposite it and takes over the same light at night.
     const theta = sunAngle(time);
-    const up = s > -0.02;
+    this.sunDir.set(Math.cos(theta), Math.sin(theta), 0.45).normalize();
+    this.moonDir.set(-Math.cos(theta), -Math.sin(theta), 0.45).normalize();
+
+    this.scene.fog!.color.copy(pal.horizon);
+    this.hemi.intensity = pal.hemiIntensity;
+    this.hemi.color.copy(pal.hemiSky);
+    this.hemi.groundColor.copy(pal.hemiGround);
+
+    // Both are dark at the horizon, so swapping there is invisible. Keep the light itself a little higher
+    // than the disc so shadows stay a sensible length.
+    const up = s > 0;
     const a = up ? theta : theta + Math.PI;
-    const dir = new THREE.Vector3(Math.cos(a), Math.max(0.12, Math.sin(a)), 0.45).normalize();
+    const dir = this.lightDir.set(Math.cos(a), Math.max(0.12, Math.sin(a)), 0.45).normalize();
     this.sun.position.set(focus.x + dir.x * 85, dir.y * 85, focus.z + dir.z * 85);
     this.sun.target.position.set(focus.x, 0, focus.z);
     if (up) {
-      this.sun.intensity = 2.2 * Math.min(1, Math.max(0, s) / 0.2) ** 0.8;
-      this.sun.color.lerpColors(SUN_LOW, SUN_NOON, Math.min(1, s / 0.4));
+      this.sun.intensity = pal.sunIntensity;
+      this.sun.color.copy(pal.sun);
     } else {
       this.sun.intensity = 0.35 * Math.min(1, -s / 0.2);
       this.sun.color.copy(MOON);
@@ -148,6 +152,7 @@ export class DayNight {
     this.starMat.opacity = Math.max(0, night - 0.3) / 0.7 * 0.9;
     this.stars.visible = this.starMat.opacity > 0.01;
     this.stars.position.copy(camera.position);
+    this.sky.update(pal, this.sunDir, this.moonDir, night, camera.position, seconds);
     return night;
   }
 }

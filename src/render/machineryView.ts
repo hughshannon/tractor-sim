@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { IMPLEMENTS, TRACTORS, canPull } from '../sim/equipment';
 import type { Game } from '../sim/game';
 import { BAYS, BAY_WIDTH, BAY_Z, SHED, SHED_WALLS, hitchPose } from '../sim/machinery';
+import type { Canopy } from './cameraClearance';
 import type { Lamps } from './lighting';
 import { TractorView, buildImplement } from './tractorView';
 import { box, labelSprite, mat } from './util';
@@ -25,6 +26,10 @@ export class MachineryView {
   /** Roof and back wall fade out near the shed so the chase camera can see into the bays. */
   private fading: THREE.MeshLambertMaterial[] = [];
   private opacity = 1;
+  /** Circles along the shed so the chase camera rises over its roof. It is not a wall: tractors park inside. */
+  readonly cover: Canopy[] = BAYS.map((x) => ({
+    x, z: (SHED.minZ + SHED.maxZ) / 2, radius: Math.max(BAY_WIDTH, SHED.maxZ - SHED.minZ) / 2 + 1.5,
+  }));
 
   constructor(private scene: THREE.Scene, lamps: Lamps) {
     this.buildShed(lamps);

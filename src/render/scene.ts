@@ -15,13 +15,13 @@ export function createScene(container: HTMLElement): SceneBundle {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
   const sky = new THREE.Color(0x9fd3f0);
   scene.background = sky;
-  scene.fog = new THREE.Fog(sky, 140, 320);
+  scene.fog = new THREE.Fog(sky, 70, 380);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 800);
 
@@ -31,7 +31,7 @@ export function createScene(container: HTMLElement): SceneBundle {
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
-  sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 200;
+  sc.left = -55; sc.right = 55; sc.top = 55; sc.bottom = -55; sc.near = 1; sc.far = 200;
   sun.shadow.bias = -0.0005;
   scene.add(sun, sun.target);
 

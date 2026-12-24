@@ -10,6 +10,7 @@ import { MachineryView } from './render/machineryView';
 import { StandView } from './render/standView';
 import { buildWorld } from './render/worldView';
 import { CROP_IDS } from './sim/crops';
+import { BUILDINGS } from './sim/farm';
 import { lampsOn } from './sim/daylight';
 import { FarmSaves } from './sim/save';
 import { Bank } from './ui/bank';
@@ -30,7 +31,7 @@ const loaded = saves.load();
 const game = loaded.game;
 const { renderer, scene, camera, sun, hemi } = createScene(container);
 const farmLamps = new Lamps();
-buildWorld(scene, game.fields, farmLamps);
+const canopies = buildWorld(scene, game.fields, farmLamps);
 const standView = new StandView(scene, farmLamps);
 const machineryView = new MachineryView(scene, farmLamps);
 const dayNight = new DayNight(scene, sun, hemi);
@@ -44,6 +45,7 @@ const tractorView = new TractorView();
 scene.add(tractorView.root);
 const rig = new CameraRig(camera, renderer.domElement);
 rig.setCabAnchor(tractorView.eye);
+rig.setObstacles(BUILDINGS.map((b) => b.box), [...canopies, ...game.boulders, ...machineryView.cover]);
 
 const input = new Input();
 const hud = new Hud(uiRoot, game);
@@ -122,9 +124,9 @@ function frame(now: number) {
   for (const v of fieldViews) v.update(dt);
   machineryView.update(game, dt);
   standView.update(game, now / 1000);
-  rig.update(t, dt);
-  // Sky, sun/moon (shadow frustum centred on the tractor) and lamps that fade on at dusk.
-  dayNight.update(game.time, t, camera);
+  rig.update(t, dt, game.lowerAnim);
+  // Sky, sun/moon (shadows centred on what the camera sees) and lamps that fade on at dusk.
+  dayNight.update(game.time, rig.shadowFocus, camera, now / 1000);
   lampLevel += ((lampsOn(game.time) ? 1 : 0) - lampLevel) * Math.min(1, dt * 1.5);
   farmLamps.set(lampLevel);
   tractorView.lamps.set(lampLevel);

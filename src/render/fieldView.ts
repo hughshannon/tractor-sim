@@ -51,6 +51,10 @@ export class FieldView {
     this.data = new Uint8Array(w * h * 4);
     this.texture = new THREE.DataTexture(this.data, w, h);
     this.texture.magFilter = THREE.NearestFilter;
+    // Seen at a low angle, far soil shimmers without mipmaps.
+    this.texture.minFilter = THREE.LinearMipmapLinearFilter;
+    this.texture.generateMipmaps = true;
+    this.texture.anisotropy = 8;
     this.texture.colorSpace = THREE.SRGBColorSpace;
 
     const geo = new THREE.PlaneGeometry(field.width, field.depth);

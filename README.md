@@ -90,5 +90,6 @@ and use **Deploy → Static** (build: `npm ci && npm run build`, public dir: `di
 - [x] M4 Economy, HUD, shop
 - [x] Synthesised sound (engine, implements, effects, ambience)
 - [x] Day/night cycle (10-minute days, floodlit yard, tractor headlights & work lights, field-edge lights)
+- [x] Gradient sky with sun, moon and drifting clouds; low chase camera that rises while working
 - [ ] M5 Seasons, weather, save/load
 - [ ] M6 Particles, minimap, touch controls
