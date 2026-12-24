@@ -3,7 +3,7 @@ import { CROPS, type CropId } from '../sim/crops';
 import type { ImplementKind } from '../sim/equipment';
 import { TILE_SIZE, TileState, type Field } from '../sim/field';
 import type { Game } from '../sim/game';
-import type { Box } from '../sim/tractor';
+import type { Box, TractorState } from '../sim/tractor';
 import { tractorPush } from './cropModels';
 import { ParticlePool, type ParticleSpec } from './particles';
 import { PuffMesh, ScrapMesh } from './particleMeshes';
@@ -54,18 +54,23 @@ export class Effects {
   /** Tiles worked moments ago, still being passed over by the implement. */
   private worked = new Map<string, WorkedTile>();
   private travelled = 0;
+  /** The tractor as drawn this frame, which particles have to line up with. */
+  private drawn: TractorState;
+  /** Share of the full particle count to spawn, 0..1. */
+  density = 1;
 
   constructor(
     scene: THREE.Scene, private game: Game, private dirt: readonly Box[],
     private sun: THREE.DirectionalLight, private hemi: THREE.HemisphereLight,
   ) {
+    this.drawn = game.tractor;
     scene.add(this.puffMesh.mesh, this.clodMesh.mesh, this.strawMesh.mesh);
     game.onWork = (field, tile, kind, crop) => this.tileWorked(field, tile, kind, crop);
   }
 
   /** `dt` is 0 while the game is paused; `throttle` is 0..1; `lamps` is how far the lights are on, 0..1. */
-  update(dt: number, throttle: number, lamps: number): void {
-    const t = this.game.tractor;
+  update(dt: number, throttle: number, lamps: number, drawn: TractorState = this.game.tractor): void {
+    const t = this.drawn = drawn;
     tractorPush.value.set(t.x, t.z, Math.sin(t.heading), Math.cos(t.heading));
     if (dt > 0) {
       this.travelled += Math.abs(t.speed) * dt;
@@ -123,7 +128,7 @@ export class Effects {
     const worn = Math.max(0, 1 - game.tractorWear * 2);
     const [x, z] = this.local(0.45, 1.75);
     const [vx, vz] = this.velocity(0.35);
-    for (let n = times((5 + load * 16 + worn * 14) * dt); n > 0; n--) {
+    for (let n = this.times((5 + load * 16 + worn * 14) * dt); n > 0; n--) {
       const c = SMOKE_CLEAN.clone().lerp(SMOKE_DIRTY, Math.min(1, load * 0.45 + worn * 0.8));
       this.dust(c, x, 2.8, z, vx + spread(0.15), 1.3 + load * 1.2, vz + spread(0.15), 0.12 + load * 0.16 + worn * 0.25, 0.09, 0.45 + load * 0.35, 0.9 + Math.random() * 0.6);
     }
@@ -139,7 +144,7 @@ export class Effects {
       const ground = groundDust(this.game, this.dirt, x, z);
       if (ground.amount === 0) continue;
       const [vx, vz] = this.velocity(0.25);
-      for (let n = times(26 * power * ground.amount * dt); n > 0; n--) {
+      for (let n = this.times(26 * power * ground.amount * dt); n > 0; n--) {
         this.dust(ground.color, x + spread(0.3), 0.25, z + spread(0.3), vx + spread(0.7), 0.4 + Math.random() * 0.7, vz + spread(0.7),
           0.38 * power * ground.amount + 0.06, 0.35, 1.3 + power * 1.1, 1.1 + Math.random() * 0.9);
       }
@@ -155,7 +160,7 @@ export class Effects {
     const perMetre = { plow: 34, seeder: 14, harvester: 30, sprayer: 26 }[imp.kind];
     const fx = Math.sin(game.tractor.heading), fz = Math.cos(game.tractor.heading);
     const [vx, vz] = this.velocity(0.4);
-    for (let n = times(perMetre * imp.width * dt); n > 0; n--) {
+    for (let n = this.times(perMetre * imp.width * dt); n > 0; n--) {
       const across = spread(imp.width / 2);
       const [x, z] = this.local(across, imp.offset);
       const field = game.fieldAt(x, z);
@@ -184,9 +189,14 @@ export class Effects {
     }
   }
 
+  /** How many particles to spawn this frame for a full-density expected count. */
+  private times(expected: number): number {
+    return wholeNumber(expected * this.density);
+  }
+
   /** World x/z of a point given in the tractor's own frame (x across, z forward). */
   private local(x: number, z: number): [number, number] {
-    const t = this.game.tractor, s = Math.sin(t.heading), c = Math.cos(t.heading);
+    const t = this.drawn, s = Math.sin(t.heading), c = Math.cos(t.heading);
     return [t.x + x * c + z * s, t.z - x * s + z * c];
   }
 
@@ -214,4 +224,4 @@ const SPEC: ParticleSpec = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, siz
 const spread = (r: number) => (Math.random() * 2 - 1) * r;
 const pick = <T>(a: readonly T[]): T => a[Math.floor(Math.random() * a.length)];
 /** Turn a fractional expected count into a whole number that averages out over frames. */
-const times = (expected: number) => Math.floor(expected + Math.random());
+const wholeNumber = (expected: number) => Math.floor(expected + Math.random());

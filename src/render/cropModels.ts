@@ -566,8 +566,9 @@ function addWind(material: THREE.Material): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windTime;
     shader.uniforms.uTractor = tractorPush;
+    shader.uniforms.uCropView = cropView;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform vec4 uTractor;')
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform vec4 uTractor;\nuniform vec4 uCropView;')
       .replace('#include <project_vertex>', /* glsl */ `
         vec4 mvPosition = vec4( transformed, 1.0 );
         #ifdef USE_INSTANCING
@@ -587,10 +588,54 @@ function addWind(material: THREE.Material): void {
         float push = 1.0 - smoothstep( 1.0, 2.0, gap );
         mvPosition.xz += away / max( gap, 0.05 ) * push * h * 0.45;
         mvPosition.y *= 1.0 - 0.7 * push;
+        // Sink into the ground towards the edge of the draw distance instead of popping.
+        mvPosition.y *= 1.0 - smoothstep( uCropView.z, uCropView.w, distance( wp.xz, uCropView.xy ) );
         mvPosition = modelViewMatrix * mvPosition;
         gl_Position = projectionMatrix * mvPosition;
       `);
   };
+}
+
+/** Eye position (x, z) and the distances over which crops shrink away. */
+export const cropView = { value: new THREE.Vector4(0, 0, 1e5, 2e5) };
+
+/** Keep one triangle in this many at each detail tier. */
+const LOD_KEEP = [1, 3, 8];
+export const LOD_TIERS = LOD_KEEP.length;
+const lodCache = new Map<THREE.BufferGeometry, THREE.BufferGeometry[]>();
+
+/** The same crop model at each detail tier, from full to coarse. */
+export function cropLods(geo: THREE.BufferGeometry): THREE.BufferGeometry[] {
+  let lods = lodCache.get(geo);
+  if (!lods) lodCache.set(geo, lods = LOD_KEEP.map((n) => (n === 1 ? geo : thin(geo, n))));
+  return lods;
+}
+
+/**
+ * Keep every nth triangle and enlarge it to cover roughly the area of those dropped. Up close this looks
+ * ragged, but at a distance the crop keeps its colours, height and density for a fraction of the cost.
+ */
+function thin(geo: THREE.BufferGeometry, n: number): THREE.BufferGeometry {
+  const src = geo.getAttribute('position'), srcCol = geo.getAttribute('color');
+  const pos: number[] = [], colors: number[] = [];
+  const k = Math.sqrt(n) * 0.85;
+  const top = new THREE.Box3().setFromBufferAttribute(src as THREE.BufferAttribute).max.y;
+  for (let t = 0; t < src.count / 3; t += n) {
+    const i = t * 3;
+    const cx = (src.getX(i) + src.getX(i + 1) + src.getX(i + 2)) / 3;
+    const cy = (src.getY(i) + src.getY(i + 1) + src.getY(i + 2)) / 3;
+    const cz = (src.getZ(i) + src.getZ(i + 1) + src.getZ(i + 2)) / 3;
+    for (let v = i; v < i + 3; v++) {
+      const y = cy + (src.getY(v) - cy) * k;
+      pos.push(cx + (src.getX(v) - cx) * k, Math.max(0, Math.min(top, y)), cz + (src.getZ(v) - cz) * k);
+      colors.push(srcCol.getX(v), srcCol.getY(v), srcCol.getZ(v));
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  out.computeVertexNormals();
+  return out;
 }
 
 let materials: { color: THREE.MeshLambertMaterial; depth: THREE.MeshDepthMaterial } | null = null;

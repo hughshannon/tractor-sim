@@ -4,12 +4,13 @@ import { COURT } from '../sim/machinery';
 import type { Field } from '../sim/field';
 import type { Box } from '../sim/tractor';
 import type { Canopy } from './cameraClearance';
+import { bake } from './bake';
 import { Lamps, glowMaterial, glowTexture } from './lighting';
 import { box, cyl, hash, labelSprite, mat } from './util';
 
 /** Build everything static. Returns the tree crowns, which the chase camera has to see over, and the dirt areas. */
 export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): { canopies: Canopy[]; dirtAreas: Box[] } {
-  for (const b of BUILDINGS) if (b.kind !== 'stand') scene.add(buildBuilding(b));
+  for (const b of BUILDINGS) if (b.kind !== 'stand') scene.add(bake(buildBuilding(b)));
   buildFloodlights(scene, lamps);
   buildFieldLights(scene, fields, lamps);
   buildBoulders(scene, fields);
@@ -336,7 +337,7 @@ function buildBoulders(scene: THREE.Scene, fields: Field[]): void {
         stone.position.z = Math.cos(a) * d;
         g.add(stone);
       }
-      scene.add(g);
+      scene.add(bake(g));
       seed++;
     }
   }

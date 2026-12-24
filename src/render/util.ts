@@ -2,6 +2,10 @@ import * as THREE from 'three';
 
 const matCache = new Map<string, THREE.MeshLambertMaterial>();
 
+const shared = new Set<THREE.Material>();
+/** True for materials made by `mat`, which are plain colours and never change. */
+export const isShared = (m: THREE.Material) => shared.has(m);
+
 /** Shared flat-shaded Lambert material per colour. */
 export function mat(color: number, opts: { flat?: boolean } = {}): THREE.MeshLambertMaterial {
   const key = `${color}:${opts.flat ?? true}`;
@@ -9,6 +13,7 @@ export function mat(color: number, opts: { flat?: boolean } = {}): THREE.MeshLam
   if (!m) {
     m = new THREE.MeshLambertMaterial({ color, flatShading: opts.flat ?? true });
     matCache.set(key, m);
+    shared.add(m);
   }
   return m;
 }

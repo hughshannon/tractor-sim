@@ -24,6 +24,7 @@ npm run dev        # http://localhost:5000
 | Mouse wheel | Zoom |
 | Mouse drag | Look around (cab view) |
 | M | Mute / unmute sound |
+| G | Graphics detail: auto / low / medium / high |
 | H | Help |
 
 **Loop:** harvest ripe crops → sell at the silo → plow stubble → seed → (spray fertilizer) → wait for growth → harvest again.
@@ -93,4 +94,5 @@ and use **Deploy → Static** (build: `npm ci && npm run build`, public dir: `di
 - [x] Gradient sky with sun, moon and drifting clouds; low chase camera that rises while working
 - [ ] M5 Seasons, weather, save/load
 - [x] Effects: wheel dust, exhaust, soil, chaff and spray; crops part around the tractor
+- [x] Graphics detail levels with automatic adjustment, simplified distant crops and crop draw distance
 - [ ] M6 Minimap, touch controls
