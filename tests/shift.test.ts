@@ -5,7 +5,7 @@ import { BUILDINGS } from '../src/sim/farm';
 import { Game } from '../src/sim/game';
 import { BAYS, BAY_Z, SHED } from '../src/sim/machinery';
 import { decodeSave, snapshot } from '../src/sim/save';
-import { CRATE, HEARTS, LANES, SERVICE_BONUS, SHIFT_LENGTH, type ShiftCustomer, type StandShift } from '../src/sim/shift';
+import { CRATE, EASY_HEARTS, HEARTS, LANES, SERVICE_BONUS, SHIFT_LENGTH, type ShiftCustomer, type StandShift } from '../src/sim/shift';
 import { resolveBox } from '../src/sim/tractor';
 
 const idle = { throttle: 0, steer: 0, brake: false };
@@ -173,6 +173,55 @@ describe('manning the stand', () => {
     run(g, 0.2);
     expect(s.over).toBe('hearts');
     expect(s.bonus).toBe(0);
+  });
+
+  it('is forgiving in easy mode: only waiting too long costs a heart', () => {
+    s.setEasy(true);
+    customer({ lane: (s.lane + 1) % LANES, pos: 0.2 });
+    s.serve('tomato'); // to nobody
+    run(g, 0.3);
+    s.move(1);
+    s.serve('pumpkin'); // wrong
+    run(g, 0.3);
+    s.move(1); // not there to catch either
+    run(g, 4);
+    expect(s.hearts).toBe(EASY_HEARTS);
+    expect(g.standStock.tomato).toBe(60);
+    expect(g.standStock.pumpkin).toBe(60);
+    customer({ pos: 0.999 });
+    run(g, 0.2);
+    expect(s.hearts).toBe(EASY_HEARTS - 1);
+  });
+
+  it('can be finished in easy mode by someone who serves once every three seconds', () => {
+    s.setEasy(true);
+    let waited = 0;
+    for (let t = 0; t < 200 && !s.over; t += STEP) {
+      if ((waited += STEP) > 3) {
+        waited = 0;
+        const front = s.customers.filter((c) => c.mood === 'waiting').sort((a, b) => b.pos - a.pos)[0];
+        if (front) {
+          expect(front.order).toHaveLength(1);
+          s.move(front.lane - s.lane);
+          s.serve(front.order[0]);
+        }
+      }
+      g.update(STEP, idle);
+    }
+    expect(s.over).toBe('done');
+    expect(s.hearts).toBe(EASY_HEARTS);
+    expect(s.served).toBeGreaterThan(8);
+  });
+
+  it('can be played again after running out of hearts', () => {
+    s.hearts = 1;
+    customer({ pos: 0.999 });
+    run(g, 0.1);
+    expect(s.over).toBe('hearts');
+    g.endShift();
+    expect(g.startShift().ok).toBe(true);
+    expect(g.shift!.hearts).toBe(HEARTS);
+    expect(g.shift!.over).toBeNull();
   });
 
   it('asks for something else, or goes home, when an order can no longer be filled', () => {

@@ -115,19 +115,42 @@ function bubbleMaterial(wide: boolean, angry: boolean): THREE.SpriteMaterial {
   });
 }
 
+/** Yellow badge with the number key for a kind of produce. */
+function keyMaterial(n: number): THREE.SpriteMaterial {
+  return canvasSprite(64, 64, (c) => {
+    c.fillStyle = '#ffd23a';
+    c.strokeStyle = '#4a3a2a';
+    c.lineWidth = 5;
+    c.beginPath();
+    c.arc(32, 32, 28, 0, Math.PI * 2);
+    c.fill();
+    c.stroke();
+    c.fillStyle = '#2a2a10';
+    c.font = 'bold 42px system-ui, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(`${n}`, 32, 35);
+  });
+}
+
 class CustomerView {
   readonly root = new THREE.Group();
   private person = new Person();
   private bubble: THREE.Sprite;
   private wants = [new ProduceSlot(1.05), new ProduceSlot(1.05)];
 
-  constructor(private bubbles: THREE.SpriteMaterial[]) {
+  private key: THREE.Sprite;
+
+  constructor(private bubbles: THREE.SpriteMaterial[], private keys: Map<ProduceId, THREE.SpriteMaterial>) {
     this.bubble = new THREE.Sprite(bubbles[0]);
-    this.root.add(this.person.root, this.bubble);
+    this.key = new THREE.Sprite(keys.get('potato'));
+    this.key.scale.setScalar(0.62);
+    this.key.renderOrder = 1;
+    this.root.add(this.person.root, this.bubble, this.key);
     for (const w of this.wants) this.root.add(w.root);
   }
 
-  update(c: StandShift['customers'][number], now: number, camera: THREE.Camera): void {
+  update(c: StandShift['customers'][number], now: number, camera: THREE.Camera, showKey: boolean): void {
     const waiting = c.mood === 'waiting';
     this.root.position.set(posX(c.pos), 0, laneZ(c.lane) - 1);
     this.person.dress(c.look);
@@ -151,6 +174,13 @@ class CustomerView {
       w.root.position.x += c.order.length > 1 ? (i - 0.5) * 0.72 : 0;
       w.root.position.y -= 0.27; // models stand on their base
     });
+    this.key.visible = showKey && waiting;
+    if (this.key.visible) {
+      this.key.material = this.keys.get(c.order[0])!;
+      this.key.position.copy(middle).addScaledVector(toCamera, 1);
+      this.key.position.x += 0.62;
+      this.key.position.y += 0.35;
+    }
   }
 }
 
@@ -194,6 +224,7 @@ export class ShiftView {
   private pops: { sprite: THREE.Sprite; age: number }[] = [];
   private marker: THREE.Mesh;
   private bubbles = [bubbleMaterial(false, false), bubbleMaterial(true, false), bubbleMaterial(false, true), bubbleMaterial(true, true)];
+  private keys = new Map(PRODUCE_IDS.map((id, i) => [id, keyMaterial(i + 1)]));
   private shift: StandShift | null = null;
   private lastItem = 0;
   private toss = 0;
@@ -299,8 +330,8 @@ export class ShiftView {
     for (const arm of this.farmer.arms) arm.rotation.x = -1.1 - Math.sin(this.toss * Math.PI) * 0.7;
     this.held.show(stock[shift.selected] > 0 && this.toss === 0 ? shift.selected : null);
 
-    this.pool(this.customers, shift.customers.length, () => new CustomerView(this.bubbles));
-    shift.customers.forEach((c, i) => this.customers[i].update(c, now, this.camera));
+    this.pool(this.customers, shift.customers.length, () => new CustomerView(this.bubbles, this.keys));
+    shift.customers.forEach((c, i) => this.customers[i].update(c, now, this.camera, shift.easy));
     this.pool(this.items, shift.items.length, () => new ItemView());
     shift.items.forEach((c, i) => this.items[i].update(c, now));
     for (const [id, pile] of this.shelf) {
@@ -323,6 +354,17 @@ export class ShiftView {
       if (p.age >= POP_TIME) this.removePop(p.sprite);
     }
     this.pops = this.pops.filter((p) => p.age < POP_TIME);
+  }
+
+  /** The counter at a point on the screen (-1..1 each way), or null away from the counters. */
+  laneAt(x: number, y: number): number | null {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(x, y), this.camera);
+    const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -COUNTER_Y), new THREE.Vector3());
+    if (!hit) return null;
+    // Customers stand behind their counter, so most of the gap behind one belongs to it.
+    const lane = Math.round((hit.z + 0.8) / LANE_GAP + (LANES - 1) / 2);
+    return lane >= 0 && lane < LANES ? lane : null;
   }
 
   /** Match the camera to the window, backing off on narrow screens so every counter stays in view. */
