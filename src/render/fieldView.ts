@@ -5,7 +5,8 @@ import {
   GROUND_TINT, TURN_TINT, Stage, cropGeometries, cropLods, cropMaterials, cropStage, cropView, stageScale, windTime,
 } from './cropModels';
 import type { QualitySettings } from './quality';
-import { hash, labelSprite } from './util';
+import { sign } from './signs';
+import { hash } from './util';
 
 const PX = 4; // texture pixels per tile
 
@@ -196,7 +197,7 @@ export class FieldView {
     const f = this.field;
     this.sign.clear();
     const text = f.owned ? `${f.name}\n${f.hectares.toFixed(2)} ha` : `${f.name} — FOR SALE\n$${f.price.toLocaleString()}`;
-    const label = labelSprite(text, { bg: f.owned ? 'rgba(30,60,25,0.8)' : 'rgba(150,40,30,0.85)', scale: 0.9 });
+    const label = sign(text, { bg: f.owned ? 'rgba(30,60,25,0.8)' : 'rgba(150,40,30,0.85)', scale: 0.9 });
     const x = f.x - 1.5, z = f.z - 1.5;
     label.position.set(x, 3.6, z);
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.8, 0.15), new THREE.MeshLambertMaterial({ color: 0x6b4a2b }));

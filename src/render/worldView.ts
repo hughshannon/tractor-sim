@@ -5,8 +5,10 @@ import type { Field } from '../sim/field';
 import type { Box } from '../sim/tractor';
 import type { Canopy } from './cameraClearance';
 import { bake } from './bake';
+import { dirtMeshes, type DirtArea } from './dirt';
 import { Lamps, glowMaterial, glowTexture } from './lighting';
-import { box, cyl, hash, labelSprite, mat } from './util';
+import { sign } from './signs';
+import { box, cyl, hash, mat } from './util';
 
 /** Build everything static. Returns the tree crowns, which the chase camera has to see over, and the dirt areas. */
 export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): { canopies: Canopy[]; dirtAreas: Box[] } {
@@ -26,21 +28,20 @@ export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): {
       new THREE.MeshBasicMaterial({ color: 0xffd23a, transparent: true, opacity: 0.15 }),
     );
     fill.position.set(z.x, 0.05, z.z);
-    const label = labelSprite(z.label, { bg: 'rgba(40,40,20,0.8)', fg: '#ffd23a', scale: 0.8 });
+    const label = sign(z.label, { bg: 'rgba(40,40,20,0.8)', fg: '#ffd23a', scale: 0.8 }, z);
     label.position.set(z.x, 4.5, z.z);
     scene.add(ring, fill, label);
   }
 
-  // Gravel yard and dirt tracks.
-  const dirtAreas: Box[] = [];
+  // Gravel yard and dirt tracks. Where they overlap, the earlier one shows.
+  const areas: DirtArea[] = [];
   const dirt = (w: number, d: number, x: number, z: number, color = 0xa08a62) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), mat(color));
-    m.position.set(x, 0.01, z);
-    dirtAreas.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
-    m.receiveShadow = true;
-    scene.add(m);
+    areas.push({ color, box: { minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 } });
   };
   dirt(74, 22, 0, -6, 0xb09c72);
+  // The machinery court and its drive from the yard.
+  dirt(COURT.maxX - COURT.minX, COURT.maxZ - COURT.minZ, (COURT.minX + COURT.maxX) / 2, (COURT.minZ + COURT.maxZ) / 2, 0xb09c72);
+  dirt(7, 6, 5.5, -20);
   dirt(6, 14, 0, 7);
   dirt(150, 5, -5, 10);
   dirt(5, 12, -20, 56);
@@ -50,10 +51,7 @@ export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): {
   dirt(18, 5, 43, -38);
   dirt(5, 32, -36, -33);
   dirt(10, 5, -41, -47);
-
-  // The machinery court and its drive from the yard.
-  dirt(COURT.maxX - COURT.minX, COURT.maxZ - COURT.minZ, (COURT.minX + COURT.maxX) / 2, (COURT.minZ + COURT.maxZ) / 2, 0xb09c72);
-  dirt(7, 6, 5.5, -20);
+  scene.add(...dirtMeshes(areas));
 
   // Trees on the outskirts, avoiding fields and the yard.
   const trunks: THREE.Matrix4[] = [];
@@ -92,7 +90,7 @@ export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): {
     im.receiveShadow = true;
     scene.add(im);
   }
-  return { canopies, dirtAreas };
+  return { canopies, dirtAreas: areas.map((a) => a.box) };
 }
 
 function buildBuilding(b: Building): THREE.Group {
@@ -163,9 +161,9 @@ function buildBuilding(b: Building): THREE.Group {
     g.add(box(w, 0.25, 1.6, 0xbfb8a8, 0, 0.125, d / 2 - 0.6));
     g.add(box(1.6, 2.6, 0.1, 0x2e5a3a, 0, 1.3, d / 2 - 1.36));
     g.add(box(1.0, 1.2, 0.1, 0x6f8796, -2.4, 2.2, d / 2 - 1.36), box(1.0, 1.2, 0.1, 0x6f8796, 2.4, 2.2, d / 2 - 1.36));
-    const sign = labelSprite('$ FARM BANK $', { bg: 'rgba(30,50,40,0.9)', fg: '#ffd23a', scale: 0.6 });
-    sign.position.set(0, h + 0.9, d / 2 + 0.2);
-    g.add(sign);
+    const board = sign('$ FARM BANK $', { bg: 'rgba(30,50,40,0.9)', fg: '#ffd23a', scale: 0.6 });
+    board.position.set(0, h + 0.9, d / 2 + 0.2);
+    g.add(board);
   } else {
     g.add(box(w, 2.2, d, 0xd8d8d8, 0, 1.1, 0));
     g.add(box(w + 0.1, 0.5, d + 0.1, 0xd23a2a, 0, 2.0, 0));

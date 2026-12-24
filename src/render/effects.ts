@@ -54,6 +54,8 @@ export class Effects {
   /** Tiles worked moments ago, still being passed over by the implement. */
   private worked = new Map<string, WorkedTile>();
   private travelled = 0;
+  /** 1 when last driving forwards, -1 in reverse: which end meets an obstacle. */
+  private direction = 1;
   /** The tractor as drawn this frame, which particles have to line up with. */
   private drawn: TractorState;
   /** Share of the full particle count to spawn, 0..1. */
@@ -74,6 +76,7 @@ export class Effects {
     tractorPush.value.set(t.x, t.z, Math.sin(t.heading), Math.cos(t.heading));
     if (dt > 0) {
       this.travelled += Math.abs(t.speed) * dt;
+      if (Math.abs(t.speed) > 0.5) this.direction = Math.sign(t.speed);
       this.exhaust(dt, throttle);
       this.wheels(dt);
       this.implement(dt);
@@ -93,17 +96,26 @@ export class Effects {
     this.strawMesh.sync();
   }
 
-  /** Stone chips and a burst of dust where the tractor, or a lowered implement, hit something. */
+  /**
+   * Stone chips and a burst of dust where the tractor, or a lowered implement, hit something. Thrown up and out
+   * to both sides: whatever was hit is in the way ahead, and the tractor hides anything low from the chase camera.
+   */
   bump(): void {
     const imp = this.game.implement;
-    const z = imp && this.game.lowered ? imp.offset : 2;
-    for (let i = 0; i < 14; i++) {
-      const [px, pz] = this.local(spread(1.2), z);
-      this.scrap(this.clods, pick(STONE), px, 0.5 + Math.random() * 0.6, pz, spread(3), 2 + Math.random() * 2.5, spread(3), 0.05 + Math.random() * 0.07, 1.4);
+    const front = this.direction > 0;
+    // A lowered implement may be what struck; otherwise it is the end of the tractor that was leading.
+    const reach = imp && this.game.lowered && imp.offset > 0 === front ? imp.offset : this.direction * 1.6;
+    for (let i = Math.round(12 + 12 * this.density); i > 0; i--) {
+      const out = i % 2 ? 1 : -1;
+      const [px, pz] = this.local(out * (0.3 + Math.random()), reach);
+      const [vx, vz] = this.turned(out * (0.8 + Math.random() * 3), -this.direction * Math.random() * 1.5);
+      this.scrap(this.clods, pick(STONE), px, 0.8 + Math.random() * 0.6, pz, vx, 3.5 + Math.random() * 3.5, vz, 0.08 + Math.random() * 0.11, 1.5);
     }
-    for (let i = 0; i < 10; i++) {
-      const [px, pz] = this.local(spread(1.4), z);
-      this.dust(ROAD_DUST, px, 0.4, pz, spread(1.5), 0.8, spread(1.5), 0.4, 0.4, 1.4, 1.2);
+    for (let i = Math.round(6 + 8 * this.density); i > 0; i--) {
+      const out = i % 2 ? 1 : -1;
+      const [px, pz] = this.local(out * (0.6 + Math.random()), reach);
+      const [vx, vz] = this.turned(out * (1 + Math.random() * 2.2), -this.direction * Math.random());
+      this.dust(ROAD_DUST, px, 0.6, pz, vx, 1.2 + Math.random() * 1.4, vz, 0.5, 0.45, 1.7, 1.3);
     }
   }
 
@@ -199,6 +211,12 @@ export class Effects {
   private local(x: number, z: number): [number, number] {
     const t = this.drawn, s = Math.sin(t.heading), c = Math.cos(t.heading);
     return [t.x + x * c + z * s, t.z - x * s + z * c];
+  }
+
+  /** A world x/z direction from one given in the tractor's own frame. */
+  private turned(x: number, z: number): [number, number] {
+    const { heading } = this.drawn, s = Math.sin(heading), c = Math.cos(heading);
+    return [x * c + z * s, -x * s + z * c];
   }
 
   /** The tractor's velocity, scaled: how much of its motion a particle inherits. */

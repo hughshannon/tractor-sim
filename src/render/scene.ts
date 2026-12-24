@@ -100,6 +100,8 @@ function createGround(): THREE.Group {
   geo.computeVertexNormals();
   const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
   ground.receiveShadow = true;
+  // After the roads and fields that cover it, but before the sky.
+  ground.renderOrder = 2;
   g.add(ground);
   return g;
 }

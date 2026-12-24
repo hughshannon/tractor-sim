@@ -98,4 +98,18 @@ describe('effects', () => {
     fx.bump();
     expect(fx.clods.count).toBeGreaterThan(5);
   });
+
+  it('throws bump chips from the end that hit, wide enough to show past the tractor', () => {
+    for (const speed of [4, -4]) {
+      const { game, fx } = setup(0, 0);
+      game.tractor.speed = speed;
+      fx.update(1 / 60, 1, 0);
+      fx.bump();
+      let widest = 0;
+      fx.clods.forEach((p) => expect(Math.sign(p.z)).toBe(Math.sign(speed)));
+      for (let i = 0; i < 30; i++) fx.clods.step(1 / 60);
+      fx.clods.forEach((p) => (widest = Math.max(widest, Math.abs(p.x))));
+      expect(widest).toBeGreaterThan(1.5);
+    }
+  });
 });

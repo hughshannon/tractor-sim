@@ -5,7 +5,8 @@ import { BAYS, BAY_WIDTH, BAY_Z, SHED, SHED_WALLS, hitchPose } from '../sim/mach
 import type { Canopy } from './cameraClearance';
 import type { Lamps } from './lighting';
 import { TractorView, buildImplement } from './tractorView';
-import { box, labelSprite, mat } from './util';
+import { sign } from './signs';
+import { box, mat } from './util';
 
 const WALL_HEIGHT = 4.4;
 const PAD_READY = 0x6dff5a;
@@ -116,17 +117,17 @@ export class MachineryView {
         line.position.set(x + side * (BAY_WIDTH / 2 - 0.2), 0.05, cz);
         g.add(line);
       }
-      const label = labelSprite(`${i + 1}`, { bg: 'rgba(40,40,20,0.8)', fg: '#ffd23a', scale: 0.6 });
+      const label = sign(`${i + 1}`, { bg: 'rgba(40,40,20,0.8)', fg: '#ffd23a', scale: 0.6 });
       label.position.set(x, WALL_HEIGHT - 0.2, SHED.maxZ + 0.3);
       g.add(label);
     });
-    const sign = labelSprite('MACHINERY SHED', { bg: 'rgba(40,40,20,0.8)', fg: '#ffd23a', scale: 0.9 });
-    sign.position.set(0, WALL_HEIGHT + 2.9, SHED.maxZ);
-    g.add(sign);
+    const board = sign('MACHINERY SHED', { bg: 'rgba(40,40,20,0.8)', fg: '#ffd23a', scale: 0.9 });
+    board.position.set(0, WALL_HEIGHT + 2.9, SHED.maxZ);
+    g.add(board);
 
     // Signpost where the drive leaves the main yard.
     g.add(box(0.15, 2.4, 0.15, 0x5a4330, 9.6, 1.2, -19));
-    const way = labelSprite('MACHINERY SHED\n& IMPLEMENTS', { bg: 'rgba(250,240,210,0.95)', fg: '#5a4330', scale: 0.5 });
+    const way = sign('MACHINERY SHED\n& IMPLEMENTS', { bg: 'rgba(250,240,210,0.95)', fg: '#5a4330', scale: 0.5 });
     way.position.set(9.6, 2.6, -19);
     g.add(way);
 
@@ -160,7 +161,7 @@ function parkedImplement(id: string): ParkedImplementView {
   head.position.y = 0.07;
   guide.add(head);
   strip(0.35, 1.2, 0, -0.7);
-  const label = labelSprite(def.name, { scale: 0.55 });
+  const label = sign(def.name, { scale: 0.55 });
   label.position.set(0, 2.7, def.offset);
   guide.add(label);
   root.add(guide);

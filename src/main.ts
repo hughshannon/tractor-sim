@@ -7,6 +7,7 @@ import { FieldView, setCropViewer } from './render/fieldView';
 import { DayNight, Lamps } from './render/lighting';
 import { createScene, warmUp } from './render/scene';
 import { createFarmer } from './render/person';
+import { fadeSigns } from './render/signs';
 import { ShiftView } from './render/shiftView';
 import { TractorView } from './render/tractorView';
 import { MachineryView } from './render/machineryView';
@@ -203,6 +204,7 @@ function frame(now: number) {
   machineryView.update(game, dt);
   standView.update(game, now / 1000);
   rig.update(farmer ?? t, dt, farmer ? 0 : game.lowerAnim, farmer !== null);
+  fadeSigns(camera, (farmer ?? t).x, (farmer ?? t).z, dt);
   const viewer = { x: camera.position.x, y: camera.position.y, z: camera.position.z, quality };
   setCropViewer(viewer);
   for (const v of fieldViews) v.update(dt, viewer);

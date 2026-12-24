@@ -5,7 +5,8 @@ import type { Game } from '../sim/game';
 import { MAX_CUSTOMERS, customerPose } from '../sim/stand';
 import type { Lamps } from './lighting';
 import { PRODUCE_COLOR, Person } from './person';
-import { box, cyl, labelSprite, mat } from './util';
+import { sign } from './signs';
+import { box, cyl, mat } from './util';
 
 const WOOD = 0x9a6a3e, WOOD_DARK = 0x6e4a2a, CRATE = 0xb88a54;
 
@@ -28,7 +29,7 @@ export class StandView {
 
     // Roadside signboard pointing drivers in.
     const post = box(0.15, 2.2, 0.15, WOOD_DARK, 0, 1.1, 0);
-    const board = labelSprite('FRESH\nPRODUCE', { bg: 'rgba(250,240,210,0.95)', fg: '#7a2a1a', scale: 0.55 });
+    const board = sign('FRESH\nPRODUCE', { bg: 'rgba(250,240,210,0.95)', fg: '#7a2a1a', scale: 0.55 });
     board.position.set(0, 2.2, 0);
     const signGroup = new THREE.Group();
     signGroup.add(post, board);
@@ -57,7 +58,7 @@ export class StandView {
     if (game.standOpen !== this.open) {
       this.open = game.standOpen;
       if (this.sign) this.root.remove(this.sign);
-      this.sign = labelSprite(this.open ? 'OPEN' : 'CLOSED', {
+      this.sign = sign(this.open ? 'OPEN' : 'CLOSED', {
         bg: this.open ? 'rgba(40,110,40,0.9)' : 'rgba(130,40,30,0.9)', scale: 0.45,
       });
       this.sign.position.set(-2.2, this.level === 0 ? 2.2 : 3.4, 2);
@@ -132,7 +133,7 @@ export class StandView {
       g.add(box(6, 2.9, 0.15, 0xe8dcc0, 0, 1.45, -1.4));
       g.add(box(0.15, 2.9, 2.8, 0xe8dcc0, -3, 1.45, 0), box(0.15, 2.9, 2.8, 0xe8dcc0, 3, 1.45, 0));
       g.add(box(5.4, 0.08, 0.6, WOOD, 0, 1.2, -1.0), box(5.4, 0.08, 0.6, WOOD, 0, 1.9, -1.0));
-      const board = labelSprite('FARM SHOP', { bg: 'rgba(60,40,20,0.95)', fg: '#ffd23a', scale: 0.7 });
+      const board = sign('FARM SHOP', { bg: 'rgba(60,40,20,0.95)', fg: '#ffd23a', scale: 0.7 });
       board.position.set(0, 3.9, 1.2);
       g.add(board);
       this.crates(g, 1.25, -1.0, 1.1);

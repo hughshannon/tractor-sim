@@ -12,7 +12,7 @@ they still hold before relying on them.
 | | Dust, exhaust, soil, chaff, spray, crops parting | | Done (PR 12) |
 | | Detail levels, crop draw distance, smoother motion | | Done (PR 12), awaiting a real laptop test |
 | 1 | Performance follow-up | S–M | Waiting on the laptop result |
-| 2 | Small fixes | S | Ready |
+| 2 | Small fixes | S | Done, apart from confirming a Replit deploy (2a) |
 | 3 | Living soil | M | Ready |
 | 4 | Tractor and implement models | M–L | Ready, but settle the art style first |
 | 5 | Yard, terrain and trees | M | Ready, but settle the art style first |
@@ -23,7 +23,7 @@ they still hold before relying on them.
 | 10 | Alternative looks and photo mode | S–M each | Ready to prototype |
 | 11 | Harvest time-lapse | M | Ready |
 
-**Suggested order:** 2, 1, 3, then a decision on style (10), then 4 and 5, then the rest.
+**Suggested order:** 1, 3, then a decision on style (10), then 4 and 5, then the rest.
 
 **Decision needed from Hugh:** keep the current natural low-poly look, or go stylised (see item 10)? Items 4 and 5
 depend on it. Until it's answered, don't start large model work.
@@ -59,7 +59,9 @@ a browser, including on an **older laptop where it ran slowly**, so frame cost m
 | `quality.ts` | Low / Medium / High settings and the automatic adjustment |
 | `bake.ts` | Merges the still parts of a model into one mesh |
 | `tractorView.ts`, `machineryView.ts` | Tractor and implements; the shed and parked machines |
-| `worldView.ts`, `standView.ts` | Buildings, roads, trees, boulders, lamps; the farm stand |
+| `worldView.ts`, `standView.ts` | Buildings, trees, boulders, lamps; the farm stand |
+| `dirt.ts` | Yard and roads, cut into one flat layer so they never overlap |
+| `signs.ts` | Floating signs, and fading them where they would hide the player |
 | `person.ts`, `shiftView.ts` | People; the separate scene for the farm stand game |
 
 **Performance rules learned the hard way**
@@ -83,8 +85,6 @@ drawn position (`t` in the `main.ts` frame loop), not `game.tractor`, or it will
 too dark. The game uses none. Don't add one without checking dusk and night.
 
 **Running and checking**
-- `npm ci` fails outside Replit until item 2a is fixed. Workaround, in a scratch copy: replace
-  `http://package-firewall.replit.internal/npm/` with `https://registry.npmjs.org/` in `package-lock.json`.
 - `npm run dev`, `npm test`, `npm run typecheck`, `npm run build`. All 198 tests passed at PR 12.
 - `/crops.html` shows every crop at every stage.
 - In the dev build, `window.game` lets you jump time, move the tractor or fill fields. Setting `game.time` to
@@ -122,26 +122,19 @@ garbage collection from per-frame allocations in `Effects`, and crops switching 
 
 **Done when:** the laptop holds a steady rate Hugh is happy with, and the before and after are recorded.
 
-## 2. Small fixes
+## 2. Small fixes (done)
 
-**a. `npm ci` fails outside Replit.** Five entries in `package-lock.json` point at a Replit-internal server. Point them
-at `registry.npmjs.org` without changing versions, and check Replit still deploys. Replit may write them back, so
-look for a setting that stops it.
-
-**b. Roads flicker where they overlap.** Every `dirt()` area in `worldView.ts` sits at the same height (0.01). Give each
-a tiny offset or a draw order. Item 5 would replace this properly.
-
-**c. Floating signs cover the tractor.** "FUEL", "MACHINERY SHED" and similar signs pass between the low camera and the
-tractor as you drive away. Fade a sign as it nears the camera, or while the player stands in its zone. Signs come
-from `labelSprite` in `util.ts`, used in `worldView.ts`, `machineryView.ts` and `fieldView.ts`.
-
-**d. Boulder impact burst hasn't been seen.** `Effects.bump()` is unit tested but was never checked on screen.
-
-**e. Messages overlap the HUD** in narrow windows (seen at 800 px wide): the toast runs under the mute button and the
-market panel.
-
-**f. Backed against a building,** the camera goes nearly top-down and the zone sign covers part of the tractor. Fixing
-(c) may be enough.
+- **a. `npm ci` outside Replit.** The lockfile points at `registry.npmjs.org`. npm swaps that for whatever mirror is
+  configured, so Replit still installs through its own. `.npmrc` stops npm writing a mirror's address back; the next
+  `npm install` will drop the `resolved` lines from the lockfile, which is expected. Tested against a stand-in mirror,
+  **not yet with a real Replit deploy**.
+- **b. Road flicker.** `dirt.ts` cuts the areas so they never overlap. The first area listed wins.
+- **c. Signs over the tractor.** Make world signs with `sign()` from `signs.ts`, not `labelSprite`, so they fade.
+- **d. Boulder burst.** It was hidden behind the tractor and inside the rock. It now goes up and out to the sides, from
+  whichever end hit.
+- **e. Messages over the HUD.** They sit between the panels, below the buttons under 1240 px, and above the implement
+  panel under 720 px. The help card also scrolls in short windows, where its button used to be out of reach.
+- **f. Backed against a building.** The sign no longer covers the tractor. The camera still goes nearly top-down.
 
 ## 3. Living soil
 

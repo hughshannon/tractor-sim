@@ -26,7 +26,7 @@ body { font: 14px/1.35 system-ui, -apple-system, 'Segoe UI', sans-serif; color: 
 .bar.grain .fill { background: #e0c060; }
 .bar.full .fill { background: #e8453a; }
 
-.market { top: 12px; right: 12px; min-width: 180px; }
+.market { top: 12px; right: 12px; min-width: 180px; max-width: 222px; }
 .price.t2 { color: #9cf27a; }
 .price.t0 { color: #ff8a7a; }
 
@@ -48,11 +48,15 @@ body { font: 14px/1.35 system-ui, -apple-system, 'Segoe UI', sans-serif; color: 
 }
 @keyframes pulse { from { transform: translateX(-50%) scale(1); } to { transform: translateX(-50%) scale(1.05); } }
 
-.toasts { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none !important; }
+/* Between the panels: clear of the graphics button on the left and the market on the right. */
+.toasts { position: absolute; top: 14px; left: 405px; right: 405px; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none !important; }
 .toast { background: rgba(24, 30, 20, 0.85); padding: 7px 14px; border-radius: 8px; transition: opacity 0.8s; border-left: 4px solid #8ac; max-width: 520px; text-align: center; }
 .toast.good { border-color: #9cf27a; }
 .toast.warn { border-color: #e8453a; }
 .toast.fade { opacity: 0; }
+/* Too narrow to fit between them: go below the buttons, then on small screens above the implement panel. */
+@media (max-width: 1240px) { .toasts { top: 94px; left: 240px; right: 240px; } }
+@media (max-width: 720px) { .toasts { top: auto; bottom: 180px; left: 12px; right: 12px; } }
 
 .btn {
   font: inherit; font-weight: 700; border: 0; border-radius: 7px; padding: 6px 14px; cursor: pointer;
@@ -68,6 +72,7 @@ body { font: 14px/1.35 system-ui, -apple-system, 'Segoe UI', sans-serif; color: 
 .help {
   flex-direction: column; inset: auto; top: 50%; left: 50%; transform: translate(-50%, -50%);
   background: rgba(24, 30, 20, 0.94); padding: 24px 30px; border-radius: 14px; max-width: 460px; text-align: center;
+  display: block; max-height: 94vh; overflow-y: auto;
 }
 .help h2 { margin: 0 0 6px; }
 .help table { margin: 10px auto; border-collapse: collapse; text-align: left; }
