@@ -62,6 +62,11 @@ lose one when a customer reaches your end, a returned crate falls, or a crate is
 stock and pay 25% over the stand price, plus 10% for a perfect shift. Premium prices make customers less patient. The farm
 clock keeps running, but crates still on the counters go back in stock when you pack up.
 
+**Easy mode** (the default, good from about age six) has fewer, slower customers who each want one thing, shows the number to
+press in every bubble, and gives five hearts. Wrong or wasted crates and tips come back by themselves, so hearts are only
+lost when somebody waits too long. In either mode you can click a counter and a crate instead of using the keys, and play
+again straight away when a shift ends.
+
 **Bank:** short of money? The bank, west of the garage, lends up to $8,000 plus half of what you've paid for land,
 buildings and equipment. Interest is 3% per game day. Each morning at 07:30 the bank collects 10% of the balance. If
 you can't cover it, a 3% late fee is added instead. Repay early at any time.

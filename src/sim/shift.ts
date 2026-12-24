@@ -11,6 +11,7 @@ export const LANES = 4;
 /** Seconds during which new customers arrive. The shift ends once the last of them has gone. */
 export const SHIFT_LENGTH = 75;
 export const HEARTS = 3;
+export const EASY_HEARTS = 5;
 /** Units of each kind of produce in one crate. */
 export const CRATE: Record<ProduceId, number> = { potato: 6, tomato: 4, pumpkin: 2, sunflower: 7 };
 /** Personal service earns more than leaving the stand to run itself. */
@@ -28,6 +29,8 @@ const RETURN = 0.5;
 const PUSH_BACK = 0.14;
 const GAP = 0.13;
 const MAX_PER_LANE = 4;
+/** Easy mode never has more customers than this waiting at once. */
+const EASY_MAX_WAITING = 4;
 const TOSS_COOLDOWN = 0.16;
 /** Crates sliding back can be caught until they are this far past the end of the counter. */
 const CATCH_LIMIT = 1.05;
@@ -84,6 +87,11 @@ export interface ShiftHost {
 export class StandShift {
   elapsed = 0;
   hearts = HEARTS;
+  /**
+   * For young players: fewer, slower customers who want one thing each. Wrong and wasted crates and tips come
+   * back by themselves, so the only way to lose a heart is to keep a customer waiting too long.
+   */
+  easy = false;
   /** The counter the farmer is standing at. */
   lane = 1;
   selected: ProduceId;
@@ -101,6 +109,16 @@ export class StandShift {
 
   constructor(private host: ShiftHost) {
     this.selected = PRODUCE_IDS.find((id) => host.standStock[id] > 0) ?? PRODUCE_IDS[0];
+  }
+
+  /** Choose the difficulty; call before the shift gets going. */
+  setEasy(easy: boolean): void {
+    this.easy = easy;
+    this.hearts = this.maxHearts;
+  }
+
+  get maxHearts(): number {
+    return this.easy ? EASY_HEARTS : HEARTS;
   }
 
   get timeLeft(): number {
@@ -181,7 +199,9 @@ export class StandShift {
     if (this.nextArrival > 0) return;
     const random = () => this.host.random();
     // Later in the shift, and at a bigger stand, customers come thicker and faster.
-    this.nextArrival = (3.4 - 1.6 * this.rush) * (1 - 0.12 * this.host.standLevel) * (0.8 + random() * 0.4);
+    this.nextArrival = (0.8 + random() * 0.4)
+      * (this.easy ? 5.5 - this.rush : (3.4 - 1.6 * this.rush) * (1 - 0.12 * this.host.standLevel));
+    if (this.easy && this.customers.filter((c) => c.mood === 'waiting').length >= EASY_MAX_WAITING) return;
     const lanes = Array.from({ length: LANES }, (_, i) => i).filter((lane) => {
       const queue = this.customers.filter((c) => c.lane === lane && c.mood === 'waiting');
       return queue.length < MAX_PER_LANE && queue.every((c) => c.pos >= GAP);
@@ -193,7 +213,7 @@ export class StandShift {
       paid: 0, mood: 'waiting', holding: null, look: random(),
     };
     this.customers.push(customer);
-    if (random() < 0.1 + 0.35 * this.rush) {
+    if (!this.easy && random() < 0.1 + 0.35 * this.rush) {
       const second = this.pickCrop();
       if (second) customer.order.push(second);
     }
@@ -202,7 +222,7 @@ export class StandShift {
   private walk(dt: number): void {
     // Premium prices make for impatient customers; bargain hunters don't mind waiting.
     const patience = Math.sqrt(PRICE_LEVELS[this.host.standPriceLevel].demand);
-    const speed = (WALK * (1 + 0.6 * this.rush)) / patience;
+    const speed = this.easy ? WALK * (0.5 + 0.1 * this.rush) : (WALK * (1 + 0.6 * this.rush)) / patience;
     for (let lane = 0; lane < LANES; lane++) {
       let ahead = Infinity;
       for (const c of this.queue(lane)) {
@@ -256,7 +276,7 @@ export class StandShift {
     item.pos += item.dir * (item.dir < 0 ? TOSS : RETURN) * dt;
     if (item.dir > 0) {
       if (item.pos < 1) return true;
-      if (item.lane === this.lane) {
+      if (this.easy || item.lane === this.lane) {
         this.catch(item);
         return false;
       }
@@ -279,6 +299,12 @@ export class StandShift {
       return false;
     }
     if (item.pos > 0) return true;
+    if (this.easy) {
+      item.dir = 1;
+      item.pos = 0;
+      this.effect(item.lane, 0, 'Nobody there!', false);
+      return true;
+    }
     this.loseHeart(item.lane, 0, 'Nobody there!');
     return false;
   }
@@ -332,7 +358,7 @@ export class StandShift {
 
   private finish(end: ShiftEnd): void {
     this.over = end;
-    if (this.hearts === HEARTS && this.earned > 0 && end !== 'quit') {
+    if (this.hearts === this.maxHearts && this.earned > 0 && end !== 'quit') {
       this.bonus = Math.round(this.earned * PERFECT_BONUS);
       this.host.takeMoney(this.bonus);
     }

@@ -1,13 +1,13 @@
 import { CROPS, PRODUCE_IDS, type ProduceId } from '../sim/crops';
 import type { Game } from '../sim/game';
-import { CRATE, HEARTS, type ShiftEnd } from '../sim/shift';
+import { CRATE, EASY_HEARTS, HEARTS, type ShiftEnd } from '../sim/shift';
 import { h, money } from './dom';
 
 const ICONS: Record<ProduceId, string> = { potato: '🥔', tomato: '🍅', pumpkin: '🎃', sunflower: '🌻' };
 const HEADINGS: Record<ShiftEnd, string> = {
   done: 'Shift over!',
   soldout: 'Sold out!',
-  hearts: 'The customers have had enough!',
+  hearts: 'Good try!',
   quit: 'Packed up early',
 };
 
@@ -22,6 +22,7 @@ export class ShiftHud {
   private state: 'intro' | 'playing' | 'paused' | 'results' = 'intro';
   /** Ignore keys for a moment when the results appear, so a last frantic throw doesn't dismiss them. */
   private resultsAt = 0;
+  private canReplay = false;
 
   constructor(private root: HTMLElement, private game: Game) {
     const crates = h('div.panel.shift-crates', {}, ...PRODUCE_IDS.map((id, i) => {
@@ -61,16 +62,24 @@ export class ShiftHud {
   private intro(): void {
     this.show('intro',
       h('h2', {}, '🧺 Man the farm stand'),
-      h('p', {}, 'Slide each customer the produce in their speech bubble before they reach your end of the counter.'),
+      h('p', {}, 'Give each customer what is in their speech bubble before they reach the farmer!'),
       h('table', {}, ...[
-        ['W S / ↑ ↓', 'Change counter'],
-        ['1 - 4', 'Slide that produce down the counter'],
+        ['↑ ↓ / W S', 'Change counter (or click it)'],
+        ['1 2 3 4', 'Slide produce to the customer (or click it)'],
         ['A D / ← →, Space', 'Choose produce, then slide it'],
         ['Esc', 'Pause'],
       ].map(([k, v]) => h('tr', {}, h('td.key', {}, k), h('td', {}, v)))),
-      h('p.dim', {}, `Wrong orders slide back: be at that counter to catch them. Serve people early for a tip and catch the coin. You lose a heart if a customer gets to your end, a returned crate falls, or you slide a crate to nobody. ${HEARTS} hearts and you're done.`),
-      this.button('Open up  [Space]', () => this.show('playing')),
+      h('p.dim', {}, h('b', {}, 'Easy: '), `slow customers, a number to press in every bubble, and mistakes come back by themselves. ${EASY_HEARTS} hearts.`),
+      h('p.dim', {}, h('b', {}, 'Normal: '), `faster, with bigger orders. Catch crates and tips that slide back. You lose a heart if one falls or you serve nobody. ${HEARTS} hearts.`),
+      h('div.btns', {},
+        this.button('Easy  [Space]', () => this.begin(true)),
+        this.button('Normal  [N]', () => this.begin(false), true)),
     );
+  }
+
+  private begin(easy: boolean): void {
+    this.game.shift?.setEasy(easy);
+    this.show('playing');
   }
 
   private pause(): void {
@@ -85,6 +94,9 @@ export class ShiftHud {
   private results(end: ShiftEnd): void {
     const s = this.game.shift!;
     this.resultsAt = performance.now();
+    this.game.shift!.returnCrates();
+    const closed = !this.game.standOpen;
+    this.canReplay = !closed && this.game.standStocked > 0;
     const row = (k: string, v: string) => h('div.row', {}, h('span', {}, k), h('b', {}, v));
     this.show('results',
       h('h2', {}, HEADINGS[end]),
@@ -93,12 +105,30 @@ export class ShiftHud {
       row('Tips', money(s.tips)),
       ...(s.bonus > 0 ? [row('Perfect shift bonus', money(s.bonus))] : []),
       h('div.row.total', {}, h('span', {}, 'Total'), h('b', {}, money(s.earned + s.tips + s.bonus))),
-      this.button('Back to the farm  [Space]', () => this.close()),
+      ...(this.canReplay ? [] : [h('p.dim', {}, closed
+        ? 'The stand has closed for the night. Come back in the morning to play again.'
+        : 'Everything is sold! Stock the stand to play again.')]),
+      h('div.btns', {},
+        ...(this.canReplay ? [this.button('Play again  [Space]', () => this.replay())] : []),
+        this.button('Back to the farm  [Esc]', () => this.close(), this.canReplay)),
     );
+  }
+
+  /** Straight into another shift at the same difficulty. */
+  private replay(): void {
+    const easy = this.game.shift!.easy;
+    this.game.endShift();
+    if (this.game.startShift().ok) this.begin(easy);
   }
 
   private close(): void {
     this.game.endShift();
+  }
+
+  /** Go to a counter that was clicked or tapped. */
+  goTo(lane: number): void {
+    const s = this.game.shift;
+    if (s && this.state === 'playing') s.move(lane - s.lane);
   }
 
   /** Handle a key during a shift. */
@@ -107,12 +137,15 @@ export class ShiftHud {
     if (!s) return;
     const confirm = code === 'Space' || code === 'Enter' || code === 'KeyE';
     if (this.state === 'intro') {
-      if (confirm) this.show('playing');
+      if (confirm) this.begin(true);
+      else if (code === 'KeyN') this.begin(false);
       else if (code === 'Escape') this.close();
     } else if (this.state === 'paused') {
       if (confirm || code === 'Escape') this.show('playing');
     } else if (this.state === 'results') {
-      if ((confirm || code === 'Escape') && performance.now() - this.resultsAt > 700) this.close();
+      if (performance.now() - this.resultsAt < 1000) return;
+      if (confirm && this.canReplay) this.replay();
+      else if (code === 'Escape') this.close();
     } else if (code === 'Escape') this.pause();
     else if (code === 'KeyW' || code === 'ArrowUp') s.move(-1);
     else if (code === 'KeyS' || code === 'ArrowDown') s.move(1);
@@ -141,7 +174,7 @@ export class ShiftHud {
       this.intro();
     }
     if (s.over && this.state !== 'results') this.results(s.over);
-    this.hearts.textContent = '❤️'.repeat(s.hearts) + '🖤'.repeat(HEARTS - s.hearts);
+    this.hearts.textContent = '❤️'.repeat(s.hearts) + '🖤'.repeat(s.maxHearts - s.hearts);
     this.time.textContent = s.timeLeft > 0 ? `${Math.ceil(s.timeLeft)}s` : 'Last orders!';
     this.takings.textContent = money(s.earned + s.tips + s.bonus);
     for (const [id, b] of this.buttons) {

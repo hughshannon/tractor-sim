@@ -89,6 +89,11 @@ input.capture = (code) => {
   shiftHud.key(code);
   return true;
 };
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (!game.shift) return;
+  const lane = shiftView.laneAt((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2);
+  if (lane !== null) shiftHud.goTo(lane);
+});
 input.on('Space', () => !paused() && game.toggleLower());
 input.on('KeyX', () => !paused() && game.report(game.toggleHitch()));
 input.on('KeyE', () => {

@@ -154,6 +154,7 @@ body { font: 14px/1.35 system-ui, -apple-system, 'Segoe UI', sans-serif; color: 
 .shift-card .total { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.2); color: #9cf27a; font-size: 20px; }
 .shift-card .btn { margin-top: 12px; }
 .shift-card .btns { justify-content: center; }
+.shift-card p.dim { margin: 6px 0; }
 @media (max-width: 480px) { .shift-crate { width: 78px; font-size: 12px; } }
 #ui.serving > .mute-btn { left: 12px; top: auto; bottom: 12px; }
 @media (max-width: 640px) { #ui.serving > .mute-btn { bottom: 118px; } }
