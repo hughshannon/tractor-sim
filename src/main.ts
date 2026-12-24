@@ -5,6 +5,8 @@ import { CAMERA_MODE_NAMES, CameraRig } from './render/cameraRig';
 import { FieldView } from './render/fieldView';
 import { DayNight, Lamps } from './render/lighting';
 import { createScene } from './render/scene';
+import { createFarmer } from './render/person';
+import { ShiftView } from './render/shiftView';
 import { TractorView } from './render/tractorView';
 import { StandView } from './render/standView';
 import { buildWorld } from './render/worldView';
@@ -14,6 +16,7 @@ import { FarmSaves } from './sim/save';
 import { Bank } from './ui/bank';
 import { Hud } from './ui/hud';
 import { Shop } from './ui/shop';
+import { ShiftHud } from './ui/shift';
 import { Silo } from './ui/silo';
 import { Stand } from './ui/stand';
 import { saveControls } from './ui/saveControls';
@@ -39,6 +42,9 @@ const fieldViews = game.fields.map((f) => {
 });
 const tractorView = new TractorView();
 scene.add(tractorView.root);
+const farmerView = createFarmer();
+scene.add(farmerView.root);
+const shiftView = new ShiftView();
 const rig = new CameraRig(camera, renderer.domElement);
 rig.setCabAnchor(tractorView.eye);
 
@@ -48,6 +54,7 @@ const shop = new Shop(uiRoot, game, () => (input.enabled = true));
 const silo = new Silo(uiRoot, game, () => (input.enabled = true));
 const bank = new Bank(uiRoot, game, () => (input.enabled = true));
 const stand = new Stand(uiRoot, game, () => (input.enabled = true));
+const shiftHud = new ShiftHud(uiRoot, game);
 saveControls(uiRoot, saves, loaded);
 if (loaded.status === 'loaded') hud.toggleHelp(false);
 
@@ -68,8 +75,14 @@ uiRoot.append(muteBtn);
 
 const panels = { shop, silo, bank, stand };
 const openPanel = () => Object.values(panels).find((p) => p.open);
-const paused = () => openPanel() !== undefined || hud.helpVisible;
+const paused = () => openPanel() !== undefined || hud.helpVisible || (game.shift !== null && shiftHud.paused);
 
+// During a shift at the stand every key but mute goes to the mini-game.
+input.capture = (code) => {
+  if (!game.shift || code === 'KeyM') return false;
+  shiftHud.key(code);
+  return true;
+};
 input.on('Space', () => !paused() && game.toggleLower());
 input.on('KeyE', () => {
   const open = openPanel();
@@ -82,13 +95,14 @@ input.on('KeyE', () => {
     panels[panel].show();
   }
 });
+input.on('KeyF', () => !paused() && game.toggleOnFoot());
 input.on('Escape', () => {
   const open = openPanel();
   if (open) open.close();
   else hud.toggleHelp(false);
 });
 input.on('KeyH', () => !openPanel() && hud.toggleHelp());
-input.on('KeyC', () => game.notify(CAMERA_MODE_NAMES[rig.toggle()], 'info', 0));
+input.on('KeyC', () => game.notify(CAMERA_MODE_NAMES[rig.toggle(game.farmer !== null)], 'info', 0));
 input.on('KeyM', toggleMute);
 CROP_IDS.forEach((id, i) => input.on([`Digit${i + 1}`, `Numpad${i + 1}`], () => !paused() && game.setSeed(id)));
 
@@ -110,19 +124,37 @@ function frame(now: number) {
     }
   }
 
+  shiftHud.update();
+  if (game.shift) {
+    shiftView.update(game.shift, game.standStock, paused() ? 0 : dt, now / 1000);
+    shiftView.frame(camera.aspect);
+    sound.update({ rpm: 0, load: 0, working: null, speed: 0, engineOn: false });
+    renderer.render(shiftView.scene, shiftView.camera);
+    requestAnimationFrame(frame);
+    return;
+  }
+
   const t = game.tractor;
+  const farmer = game.farmer;
   tractorView.setColor(game.tractorDef.color);
   tractorView.setImplement(game.implement);
-  tractorView.update(t, game.lowerAnim, now / 1000);
+  tractorView.update(t, game.lowerAnim, now / 1000, !farmer);
+  tractorView.showDriver(!farmer && rig.mode !== 'cab');
+  farmerView.root.visible = farmer !== null;
+  if (farmer) {
+    farmerView.root.position.set(farmer.x, 0, farmer.z);
+    farmerView.root.rotation.y = farmer.heading;
+    farmerView.animate(Math.min(1.5, Math.abs(farmer.speed) / 4), farmer.odometer * 2.6);
+  }
   for (const v of fieldViews) v.update(dt);
   standView.update(game, now / 1000);
-  rig.update(t, dt);
-  // Sky, sun/moon (shadow frustum centred on the tractor) and lamps that fade on at dusk.
-  dayNight.update(game.time, t, camera);
+  rig.update(game.player, dt, farmer !== null);
+  // Sky, sun/moon (shadow frustum centred on the player) and lamps that fade on at dusk.
+  dayNight.update(game.time, game.player, camera);
   lampLevel += ((lampsOn(game.time) ? 1 : 0) - lampLevel) * Math.min(1, dt * 1.5);
   farmLamps.set(lampLevel);
   tractorView.lamps.set(lampLevel);
-  tractorView.showBeam(rig.mode !== 'cab');
+  tractorView.showBeam(rig.mode !== 'cab' || farmer !== null);
   hud.update(dt);
 
   const speed = Math.abs(t.speed);
@@ -132,6 +164,7 @@ function frame(now: number) {
     load: game.workingNow ? 1 : game.lowered ? 0.3 : 0,
     working: game.workingNow && !paused() ? game.implement!.kind : null,
     speed,
+    engineOn: !farmer,
   });
 
   renderer.render(scene, camera);

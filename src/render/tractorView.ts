@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ImplementDef } from '../sim/equipment';
 import type { TractorState } from '../sim/tractor';
 import { Lamps, glowMaterial, glowTexture } from './lighting';
+import { createFarmer } from './person';
 import { box, cyl, mat } from './util';
 
 const REAR_R = 0.85;
@@ -44,6 +45,8 @@ export class TractorView {
   readonly lamps = new Lamps();
   /** Headlight haze cone; hidden in the cab view, where the camera sits inside it. */
   private beam: THREE.Mesh | null = null;
+
+  private driver = createFarmer();
 
   constructor() {
     this.paint = new THREE.MeshLambertMaterial({ color: 0xc8302a, flatShading: true });
@@ -98,6 +101,12 @@ export class TractorView {
     b.add(tilt);
     this.eye.position.set(0, 2.45, -0.8);
     b.add(this.eye);
+    // The farmer at the wheel, legs hidden below the dash.
+    for (const leg of this.driver.legs) leg.visible = false;
+    for (const arm of this.driver.arms) arm.rotation.x = -1.2;
+    this.driver.root.position.set(0, 1.12, -0.68);
+    this.driver.root.scale.setScalar(0.92);
+    b.add(this.driver.root);
     // Exhaust.
     this.exhaust = cyl(0.07, 0.07, 1.1, 0x333333, 6);
     this.exhaust.position.set(0.45, 2.2, 1.75);
@@ -176,6 +185,11 @@ export class TractorView {
     this.beam = beam;
   }
 
+  /** Hidden while the farmer is on foot, and in the cab view where the camera is at their eyes. */
+  showDriver(show: boolean): void {
+    this.driver.root.visible = show;
+  }
+
   showBeam(show: boolean): void {
     if (this.beam) this.beam.visible = show;
   }
@@ -200,7 +214,7 @@ export class TractorView {
     this.implementSpin = built.spin;
   }
 
-  update(s: TractorState, lower: number, time: number): void {
+  update(s: TractorState, lower: number, time: number, engineOn = true): void {
     this.root.position.set(s.x, 0, s.z);
     this.root.rotation.y = s.heading;
     for (const w of this.rearWheels) w.rotation.x = s.odometer / REAR_R;
@@ -210,7 +224,7 @@ export class TractorView {
     this.steeringWheel.rotation.z = -s.steer * 3;
     // Engine vibration.
     const rpm = 0.5 + Math.min(1, Math.abs(s.speed) / 8);
-    this.body.position.y = Math.sin(time * 60 * rpm) * 0.015;
+    this.body.position.y = engineOn ? Math.sin(time * 60 * rpm) * 0.015 : 0;
     if (this.implementLift) this.implementLift.position.y = (1 - lower) * 0.6;
     if (this.implementSpin && lower > 0.5) this.implementSpin.rotation.x += Math.abs(s.speed) * 0.05 + 0.08;
   }

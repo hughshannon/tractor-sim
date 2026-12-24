@@ -12,6 +12,8 @@ export interface EngineParams {
   working: ImplementKind | null;
   /** Absolute ground speed in m/s (scales work noise). */
   speed: number;
+  /** False while the tractor is parked with the farmer out of it. */
+  engineOn: boolean;
 }
 
 interface WorkVoice {
@@ -101,7 +103,7 @@ export class SoundEngine {
     this.buildEngine(ctx);
     this.buildWork(ctx);
     this.buildAmbience(ctx);
-    this.setEngine({ rpm: 0, load: 0, working: null, speed: 0 }, true);
+    this.setEngine({ rpm: 0, load: 0, working: null, speed: 0, engineOn: false }, true);
   }
 
   private noiseSource(ctx: AudioContext): AudioBufferSourceNode {
@@ -221,7 +223,7 @@ export class SoundEngine {
     set(this.engOsc2.frequency, f * 0.502);
     set(this.engLfo.frequency, f / 2);
     set(this.engFilter.frequency, 220 + rpm * 700 + load * 250);
-    set(this.engGain.gain, 0.11 + rpm * 0.1 + load * 0.06);
+    set(this.engGain.gain, p.engineOn ? 0.11 + rpm * 0.1 + load * 0.06 : 0);
 
     const speedK = Math.min(1, p.speed / 5);
     const levels: Record<ImplementKind, number> = { plow: 0.5, seeder: 0.07, harvester: 0.16, sprayer: 0.05 };
@@ -248,6 +250,23 @@ export class SoundEngine {
         // A small shop bell.
         this.tone(2093, t, 0.35, 0.07, 'triangle');
         this.tone(2637, t + 0.06, 0.4, 0.05, 'sine');
+        break;
+      case 'door':
+        this.noiseBurst(t, 0.07, 900, 0.35, 'bandpass');
+        this.tone(140, t, 0.12, 0.2, 'sine', 80);
+        break;
+      case 'toss':
+        // A crate sliding off along the counter.
+        this.noiseBurst(t, 0.28, 1300, 0.2, 'bandpass');
+        this.tone(320, t, 0.12, 0.08, 'triangle', 480);
+        break;
+      case 'catch':
+        this.tone(1568, t, 0.12, 0.08, 'triangle');
+        this.tone(2093, t + 0.06, 0.2, 0.08, 'triangle');
+        break;
+      case 'splat':
+        this.noiseBurst(t, 0.2, 500, 0.5, 'lowpass');
+        this.tone(300, t, 0.4, 0.14, 'sawtooth', 90);
         break;
       case 'loan':
         // Counting coins.

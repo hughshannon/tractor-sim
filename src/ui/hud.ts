@@ -28,6 +28,7 @@ export class Hud {
   private fuel = bar('fuel');
   private fuelText = h('span');
   private market = h('div.panel.market');
+  private implementPanel: HTMLElement;
   private impName = h('div.imp-name');
   private impState = h('div.imp-state');
   private seedRow = h('div.seed-row');
@@ -53,16 +54,17 @@ export class Hud {
     );
     this.grainWrap.append(h('span.label', {}, 'Tank'), this.grain.el, this.grainText);
     this.sprayRow.textContent = `Fertilizer $${FERTILIZER_COST_PER_TILE}/tile · +${Math.round(FERTILIZER_BONUS * 100)}% yield on growing crops`;
-    const imp = h('div.panel.implement', {}, this.impName, this.impState, this.seedRow, this.sprayRow, this.grainWrap);
+    this.implementPanel = h('div.panel.implement', {}, this.impName, this.impState, this.seedRow, this.sprayRow, this.grainWrap);
     this.help = h('div.help', {},
       h('h2', {}, '🚜 Tractor Farm'),
-      h('p', {}, 'Harvest the ripe wheat in your Home Field, sell it at the silo, then plow, seed and grow your farm. Grow vegetables and sunflowers to sell at the farm stand, and borrow from the bank when money is tight.'),
+      h('p', {}, 'Harvest the ripe wheat in your Home Field, sell it at the silo, then plow, seed and grow your farm. Grow vegetables and sunflowers to sell at the farm stand, hop out to serve customers there yourself, and borrow from the bank when money is tight.'),
       h('table', {},
         ...[
           ['W A S D / Arrows', 'Drive & steer'],
           ['Shift', 'Brake'],
           ['Space', 'Lower / raise implement'],
           ['E', 'Interact (garage, silo, fuel, bank, farm stand)'],
+          ['F', 'Get out of / into the tractor (on foot: Shift to run)'],
           ['1 - 7', 'Seed: wheat, corn, canola, potatoes, tomatoes, pumpkins, sunflowers'],
           ['C', 'Camera: chase / cab / overhead'],
           ['M', 'Mute / unmute sound'],
@@ -74,7 +76,7 @@ export class Hud {
       h('p.dim', {}, 'Cycle: harvest → plow → seed → (spray fertilizer) → wait → harvest. Swap implements, repair worn equipment and build grain storage at the garage.'),
       h('button.btn', { onclick: () => this.toggleHelp(false) }, 'Start farming'),
     );
-    root.append(stats, this.market, imp, this.fieldEl, this.prompt, this.toasts, this.help);
+    root.append(stats, this.market, this.implementPanel, this.fieldEl, this.prompt, this.toasts, this.help);
   }
 
   get helpVisible(): boolean {
@@ -98,7 +100,8 @@ export class Hud {
     this.fuel.fill.style.width = `${fuelPct * 100}%`;
     this.fuel.el.classList.toggle('low', fuelPct < 0.15);
     this.fuelText.textContent = `${Math.round(g.fuel)} L`;
-    this.speedEl.textContent = `${Math.round(Math.abs(g.tractor.speed) * 3.6)} km/h${g.tractor.speed < -0.1 ? ' (R)' : ''}`;
+    this.implementPanel.style.display = g.farmer ? 'none' : '';
+    this.speedEl.textContent = g.farmer ? 'On foot' : `${Math.round(Math.abs(g.tractor.speed) * 3.6)} km/h${g.tractor.speed < -0.1 ? ' (R)' : ''}`;
     const tw = g.tractorWear;
     this.wear.fill.style.width = `${tw * 100}%`;
     this.wear.el.classList.toggle('low', tw < WEAR_THRESHOLD);
@@ -123,12 +126,19 @@ export class Hud {
 
     const zone = g.zone;
     let prompt = '';
-    if (zone?.id === 'shed') prompt = 'Press E to open the garage & shop';
+    if (g.farmer) {
+      if (g.atStand) {
+        prompt = !g.standOpen ? 'The farm stand is closed until morning'
+          : g.standStocked <= 0 ? 'The stand is empty. Bring produce in the tractor to stock it'
+            : 'Press E to man the farm stand';
+      } else if (zone?.id === 'bank') prompt = 'Press E to visit the bank (loans)';
+      else if (g.canBoard) prompt = 'Press F to get in the tractor';
+    } else if (zone?.id === 'shed') prompt = 'Press E to open the garage & shop';
     else if (zone?.id === 'silo' && g.storageLevel > 0) prompt = 'Press E to open the silo (store or sell grain)';
     else if (zone?.id === 'silo' && g.grain.crop && CROPS[g.grain.crop].kind === 'produce') prompt = 'The silo only takes grain. Sell produce at the farm stand.';
     else if (zone?.id === 'silo') prompt = g.grain.amount > 0 ? `Press E to sell ${g.grain.amount} L` : 'Silo: bring grain here to sell';
     else if (zone?.id === 'bank') prompt = 'Press E to visit the bank (loans)';
-    else if (zone?.id === 'stand') prompt = 'Press E to open the farm stand';
+    else if (zone?.id === 'stand') prompt = 'Press E to stock the farm stand, F to get out and serve customers';
     else if (zone?.id === 'fuel') prompt = `Press E to refuel ($${Math.ceil((def.fuelCapacity - g.fuel) * FUEL_PRICE)})`;
     this.prompt.textContent = prompt;
     this.prompt.style.display = prompt ? '' : 'none';
@@ -181,7 +191,7 @@ export class Hud {
     );
 
     const p = g.implementPos();
-    const f = g.fieldAt(g.tractor.x, g.tractor.z) ?? g.fieldAt(p.x, p.z);
+    const f = g.fieldAt(g.player.x, g.player.z) ?? (g.farmer ? null : g.fieldAt(p.x, p.z));
     if (!f) {
       this.fieldEl.style.display = 'none';
       return;
@@ -189,7 +199,7 @@ export class Hud {
     this.fieldEl.style.display = '';
     const c = f.counts();
     const pct = (n: number) => `${Math.round((n / f.workable) * 100)}%`;
-    const ti = f.tileAt(p.x, p.z);
+    const ti = g.farmer ? -1 : f.tileAt(p.x, p.z);
     let tileText = '';
     if (ti >= 0) {
       const s = f.state[ti] as TileState;

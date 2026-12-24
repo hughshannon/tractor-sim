@@ -65,9 +65,10 @@ export class CameraRig {
     this.eye = eye;
   }
 
-  /** Cycle chase → cab → overhead. Returns the new mode. */
-  toggle(): CameraMode {
+  /** Cycle chase → cab → overhead (there is no cab view on foot). Returns the new mode. */
+  toggle(onFoot = false): CameraMode {
     this.mode = MODES[(MODES.indexOf(this.mode) + 1) % MODES.length];
+    if (onFoot && this.mode === 'cab') this.mode = 'overhead';
     this.lookYaw = this.lookPitch = 0;
     this.dragging = false;
     // Snap rather than glide when leaving the cab so the camera doesn't sweep through the tractor.
@@ -75,8 +76,9 @@ export class CameraRig {
     return this.mode;
   }
 
-  update(t: TractorState, dt: number): void {
-    const cab = this.mode === 'cab' && this.eye !== null;
+  /** Follow the tractor, or the farmer (from closer in) when on foot. */
+  update(t: TractorState, dt: number, onFoot = false): void {
+    const cab = this.mode === 'cab' && !onFoot && this.eye !== null;
     this.setLens(cab ? CAB_FOV : DEFAULT_FOV, cab ? CAB_NEAR : DEFAULT_NEAR);
 
     // Follow heading lazily; when reversing keep the camera behind the tractor's nose direction.
@@ -91,11 +93,13 @@ export class CameraRig {
 
     const target = new THREE.Vector3(t.x, 0, t.z);
     const desired = new THREE.Vector3();
-    if (this.mode === 'follow') {
-      const dist = 16 * this.zoom, height = 10 * this.zoom;
+    if (this.mode !== 'overhead') {
+      const scale = this.zoom * (onFoot ? 0.55 : 1);
+      const dist = 16 * scale, height = 10 * scale;
       desired.set(t.x - Math.sin(this.yaw) * dist, height, t.z - Math.cos(this.yaw) * dist);
-      target.x += Math.sin(this.yaw) * 4;
-      target.z += Math.cos(this.yaw) * 4;
+      const lead = onFoot ? 2 : 4;
+      target.x += Math.sin(this.yaw) * lead;
+      target.z += Math.cos(this.yaw) * lead;
     } else {
       desired.set(t.x, 55 * this.zoom, t.z - 18 * this.zoom);
     }
