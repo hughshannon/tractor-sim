@@ -15,8 +15,9 @@ import {
   angleBetween, bayAt, hitchPose, isHome, setDown, type ParkedTractor, type Pose,
 } from './machinery';
 import { priceAt } from './market';
+import { StandShift } from './shift';
 import {
-  DEFAULT_PRICE_LEVEL, MAX_CUSTOMERS, PRICE_LEVELS, STAND_COUNTER, STAND_LEVELS, WHOLESALE_RATE,
+  CLOSE_HOUR, DEFAULT_PRICE_LEVEL, MAX_CUSTOMERS, OPEN_HOUR, PRICE_LEVELS, STAND_COUNTER, STAND_LEVELS, WHOLESALE_RATE,
   customerRate, isOpen, makeCustomer, standPrice, timeline, type Customer,
 } from './stand';
 import { createTractor, resolveBox, resolveCircle, segmentDistance, stepTractor, type DriveInput, type TractorState } from './tractor';
@@ -28,6 +29,16 @@ export const START_MONEY = 3000;
 const TRACTOR_RADIUS = 1.6;
 const PARKED_RADIUS = 1.4;
 const EMPTY_TANK_SPEED = 2;
+/** The farmer on foot. */
+const FARMER_RADIUS = 0.4;
+export const FARMER_WALK = 4;
+export const FARMER_RUN = 7.5;
+const FARMER_TURN = 2.8;
+/** The parked tractor blocks the farmer as two circles along its length: [offset, radius]. */
+const TRACTOR_BODY: [number, number][] = [[1.3, 1.05], [-0.7, 1.25]];
+/** How close the farmer has to be to climb in, and to a wall of the stand to go behind the counter. */
+export const BOARD_DISTANCE = 3.2;
+const STAND_REACH = 1.6;
 /** Condition an implement loses when it hits a boulder at full working speed. */
 export const BOULDER_DAMAGE = 0.05;
 
@@ -39,7 +50,8 @@ export interface Message {
 
 export type GameEvent =
   | 'sell' | 'refuel' | 'buy' | 'attach' | 'warn' | 'bump'
-  | 'lower' | 'raise' | 'repair' | 'unload' | 'loan' | 'customer';
+  | 'lower' | 'raise' | 'repair' | 'unload' | 'loan' | 'customer'
+  | 'door' | 'toss' | 'splat' | 'catch';
 
 export type ActionResult = { ok: true; text: string } | { ok: false; text: string };
 
@@ -50,6 +62,10 @@ export class Game {
   /** Every boulder on the farm, on owned land or not. */
   readonly boulders: Obstacle[] = this.fields.flatMap((f) => f.obstacles);
   tractor: TractorState = createTractor(0, 4, 0);
+  /** The farmer's position while out of the tractor; null while driving. Not saved: a loaded farm starts in the cab. */
+  farmer: TractorState | null = null;
+  /** The serving mini-game while the farmer is manning the stand. Not saved. */
+  shift: StandShift | null = null;
   tractorId = 'basic';
   ownedTractors = new Set<string>(['basic']);
   ownedImplements = new Set<string>(['plow_s', 'seeder_s', 'harvester_s']);
@@ -157,8 +173,28 @@ export class Game {
     return DAY_LENGTH - (this.time % DAY_LENGTH);
   }
 
+  /** Whatever the player is controlling: the farmer on foot, or the tractor. */
+  get player(): TractorState {
+    return this.farmer ?? this.tractor;
+  }
+
+  /** On foot and close enough to climb back into the tractor. */
+  get canBoard(): boolean {
+    return this.farmer !== null
+      && Math.hypot(this.farmer.x - this.tractor.x, this.farmer.z - this.tractor.z) <= BOARD_DISTANCE;
+  }
+
+  /** On foot and at the farm stand, on any side of it. */
+  get atStand(): boolean {
+    const f = this.farmer;
+    if (!f) return false;
+    const b = BUILDINGS.find((x) => x.kind === 'stand')!.box;
+    const dx = Math.max(b.minX - f.x, 0, f.x - b.maxX), dz = Math.max(b.minZ - f.z, 0, f.z - b.maxZ);
+    return Math.hypot(dx, dz) <= STAND_REACH || this.zone?.id === 'stand';
+  }
+
   get zone(): Zone | null {
-    return zoneAt(this.tractor.x, this.tractor.z);
+    return zoneAt(this.player.x, this.player.z);
   }
 
   notify(text: string, kind: Message['kind'] = 'info', cooldown = 3): void {
@@ -201,7 +237,16 @@ export class Game {
     this.time += dt;
     this.accrueInterest(dt);
     if (Math.floor(this.time / DAY_LENGTH) > day) this.newDay();
-    this.updateStand(dt);
+    if (this.shift) this.shift.update(dt);
+    else this.updateStand(dt);
+    if (this.farmer) {
+      // The tractor is parked with its engine off.
+      this.workingNow = false;
+      this.animateLower(dt);
+      if (!this.shift) this.walk(dt, input);
+      for (const f of this.fields) f.update(dt);
+      return;
+    }
     const def = this.tractorDef;
     const imp = this.implement;
 
@@ -260,8 +305,7 @@ export class Game {
       this.emit('bump');
     }
 
-    this.lowerAnim += (this.lowered ? 1 : -1) * dt * 2.5;
-    this.lowerAnim = Math.max(0, Math.min(1, this.lowerAnim));
+    this.animateLower(dt);
 
     this.workingNow = working && this.lowerAnim > 0.9 && Math.abs(t.speed) > 0.3 && impWear > 0;
     if (working && impWear <= 0) this.notify(`The ${imp.name} is broken. Repair it at the garage.`, 'warn', 8);
@@ -269,6 +313,76 @@ export class Game {
     this.wear(dt, Math.abs(t.speed) * dt);
 
     for (const f of this.fields) f.update(dt);
+  }
+
+  private animateLower(dt: number): void {
+    this.lowerAnim += (this.lowered ? 1 : -1) * dt * 2.5;
+    this.lowerAnim = Math.max(0, Math.min(1, this.lowerAnim));
+  }
+
+  /** Move the farmer: A/D turn, W/S walk, Shift (the tractor's brake) runs. */
+  private walk(dt: number, input: DriveInput): void {
+    const f = this.farmer!;
+    f.heading += input.steer * FARMER_TURN * dt;
+    f.speed = input.throttle > 0 ? input.throttle * (input.brake ? FARMER_RUN : FARMER_WALK) : input.throttle * FARMER_WALK * 0.6;
+    f.x += Math.sin(f.heading) * f.speed * dt;
+    f.z += Math.cos(f.heading) * f.speed * dt;
+    f.odometer += f.speed * dt;
+    for (const c of this.tractorCircles()) resolveCircle(f, FARMER_RADIUS, c);
+    this.blockFarmer(f);
+  }
+
+  private tractorCircles(): Obstacle[] {
+    const t = this.tractor;
+    return TRACTOR_BODY.map(([o, radius]) => ({ x: t.x + Math.sin(t.heading) * o, z: t.z + Math.cos(t.heading) * o, radius }));
+  }
+
+  /** Keep a farmer out of buildings and boulders and on the map. Returns true if they were in the way. */
+  private blockFarmer(f: TractorState): boolean {
+    let hit = false;
+    for (const b of BUILDINGS) hit = resolveBox(f, FARMER_RADIUS, b.box) || hit;
+    for (const w of SHED_WALLS) hit = resolveBox(f, FARMER_RADIUS, w) || hit;
+    for (const p of this.parkedTractors.values()) {
+      hit = resolveCircle(f, FARMER_RADIUS, { x: BAYS[p.bay], z: BAY_Z, radius: PARKED_RADIUS }) || hit;
+    }
+    for (const b of this.boulders) hit = resolveCircle(f, FARMER_RADIUS, b) || hit;
+    const lim = WORLD_HALF - 1;
+    if (Math.abs(f.x) > lim || Math.abs(f.z) > lim) {
+      f.x = Math.max(-lim, Math.min(lim, f.x));
+      f.z = Math.max(-lim, Math.min(lim, f.z));
+      hit = true;
+    }
+    return hit;
+  }
+
+  /** Climb out of the tractor, or back in when standing next to it. */
+  toggleOnFoot(): void {
+    if (this.shift) return;
+    if (this.farmer) {
+      if (!this.canBoard) {
+        this.notify('Walk back to the tractor to get in.', 'warn');
+        return;
+      }
+      this.farmer = null;
+      this.emit('door');
+      return;
+    }
+    const t = this.tractor;
+    if (Math.abs(t.speed) > 1) {
+      this.notify('Stop the tractor before getting out.', 'warn');
+      return;
+    }
+    t.speed = 0;
+    // Step down on the left if there is room, otherwise on the right or behind.
+    const spot = (side: number, back: number) => createTractor(
+      t.x + Math.cos(t.heading) * side - Math.sin(t.heading) * back,
+      t.z - Math.sin(t.heading) * side - Math.cos(t.heading) * back,
+      t.heading,
+    );
+    const spots = [spot(2, 0.3), spot(-2, 0.3), spot(0, 2.6)];
+    this.farmer = spots.find((s) => !this.blockFarmer({ ...s })) ?? spots[0];
+    this.blockFarmer(this.farmer);
+    this.emit('door');
   }
 
   /** True when the lowered implement's working bar overlaps a boulder. */
@@ -388,6 +502,7 @@ export class Game {
   }
 
   toggleLower(): void {
+    if (this.farmer) return;
     if (!this.implement) {
       this.notify('No implement hitched. Pick one up in the implement yard, south of the garage.', 'warn');
       return;
@@ -401,8 +516,18 @@ export class Game {
    * Without storage the silo sells straight from the tank; with storage it opens the silo panel.
    */
   interact(): 'shop' | 'silo' | 'bank' | 'stand' | 'machinery' | null {
-    if (this.bay !== null) return 'machinery';
     const z = this.zone;
+    if (this.farmer) {
+      if (this.atStand) {
+        const r = this.startShift();
+        if (!r.ok) this.report(r);
+        return null;
+      }
+      if (z?.id === 'bank') return 'bank';
+      if (z) this.notify('Bring the tractor here to use this.', 'info');
+      return null;
+    }
+    if (this.bay !== null) return 'machinery';
     if (!z) return null;
     if (z.id === 'shed') return 'shop';
     if (z.id === 'bank') return 'bank';
@@ -586,6 +711,7 @@ export class Game {
 
   /** Hitch the implement the tractor is lined up with, or unhitch the current one on the spot. */
   toggleHitch(): ActionResult {
+    if (this.farmer) return { ok: false, text: 'Get back in the tractor to hitch or unhitch implements.' };
     if (!this.attached && !this.hitchTarget) {
       return { ok: false, text: 'Nothing to hitch here. Line the tractor up with an implement in the yard, south of the garage.' };
     }
@@ -773,16 +899,38 @@ export class Game {
     const total = Math.round(units * this.standPrice(c.crop));
     this.standStock[c.crop] -= units;
     c.bought = units;
-    this.money += total;
-    this.stats.earned += total;
-    this.stats.standEarned += total;
-    this.standToday += total;
-    const near = Math.hypot(this.tractor.x - STAND_COUNTER.x, this.tractor.z - STAND_COUNTER.z) < 35;
+    this.takeMoney(total);
+    const near = Math.hypot(this.player.x - STAND_COUNTER.x, this.player.z - STAND_COUNTER.z) < 35;
     if (near) {
       this.emit('customer');
       this.notify(`A customer bought ${amountText(c.crop, units)} for ${money(total)}.`, 'good', 0);
     }
     if (this.standStocked <= 0) this.notify('The farm stand has sold out! Bring more produce.', 'warn', 30);
+  }
+
+  /** Bank takings from the farm stand. */
+  takeMoney(amount: number): void {
+    this.money += amount;
+    this.stats.earned += amount;
+    this.stats.standEarned += amount;
+    this.standToday += amount;
+  }
+
+  /** The farmer goes behind the counter and serves customers in person. */
+  startShift(): ActionResult {
+    if (!this.atStand) return { ok: false, text: 'Get out of the tractor and walk to the farm stand first.' };
+    if (!this.standOpen) return { ok: false, text: `The farm stand is closed. Come back between ${OPEN_HOUR}:00 and ${CLOSE_HOUR}:00.` };
+    if (this.standStocked <= 0) return { ok: false, text: 'The stand is empty. Bring produce in the tractor and stock it first.' };
+    this.farmer!.speed = 0;
+    this.customers = [];
+    this.shift = new StandShift(this);
+    return { ok: true, text: 'Open for business!' };
+  }
+
+  /** Leave the counter, putting any crates still in play back on the shelf. */
+  endShift(): void {
+    this.shift?.returnCrates();
+    this.shift = null;
   }
 
   /** Move produce from the tractor tank onto the stand, as much as fits. */

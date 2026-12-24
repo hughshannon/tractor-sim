@@ -42,6 +42,7 @@ export class Stand extends Panel {
         `Open ${hour(OPEN_HOUR)}–${hour(CLOSE_HOUR)} · ${g.standOpen ? 'open now' : 'closed now'}`
         + ` · about ${Math.round(g.potentialCustomerRate * 60)} customers per minute with this stock.`
         + ' More kinds of produce bring more customers.'),
+      h('div.dim.note', {}, 'Earn more by serving customers yourself: press F to get out of the tractor, walk up to the stand and press E.'),
       h('div.row.dim', {}, h('span', {}, `Takings today ${money(g.standToday)}`), h('span', {}, `All time ${money(g.stats.standEarned)}`)),
     );
 

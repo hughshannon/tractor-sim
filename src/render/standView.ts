@@ -2,17 +2,12 @@ import * as THREE from 'three';
 import { PRODUCE_IDS, type ProduceId } from '../sim/crops';
 import { BUILDINGS } from '../sim/farm';
 import type { Game } from '../sim/game';
-import { MAX_CUSTOMERS, customerPose, type Customer } from '../sim/stand';
+import { MAX_CUSTOMERS, customerPose } from '../sim/stand';
 import type { Lamps } from './lighting';
+import { PRODUCE_COLOR, Person } from './person';
 import { box, cyl, labelSprite, mat } from './util';
 
 const WOOD = 0x9a6a3e, WOOD_DARK = 0x6e4a2a, CRATE = 0xb88a54;
-const PRODUCE_COLOR: Record<ProduceId, number> = {
-  potato: 0xc8a070, tomato: 0xd8352a, pumpkin: 0xe8801c, sunflower: 0xf5c518,
-};
-const SHIRTS = [0x3a6ea8, 0xc8483a, 0x4a9a5a, 0xe0b040, 0x8a5aa8, 0xe07a9a, 0x3a3f48, 0xf0f0f0];
-const TROUSERS = [0x2a3a5a, 0x4a3a2a, 0x3a3a3a, 0x5a6a7a];
-const SKIN = [0xf0c8a0, 0xd8a070, 0xa8704a, 0x6e4a32];
 
 /** The farm stand (rebuilt when upgraded), its stock in crates and the customers walking to it. */
 export class StandView {
@@ -46,7 +41,8 @@ export class StandView {
     scene.add(light);
 
     for (let i = 0; i < MAX_CUSTOMERS; i++) {
-      const p = new Person(i);
+      const p = new Person();
+      p.root.visible = false;
       this.people.push(p);
       scene.add(p.root);
     }
@@ -80,7 +76,17 @@ export class StandView {
     this.pumpkins.forEach((p, i) => (p.visible = i < shown));
 
     const customers = game.customers;
-    this.people.forEach((p, i) => p.update(customers[i], now));
+    this.people.forEach((p, i) => {
+      const c = customers[i];
+      p.root.visible = c !== undefined;
+      if (!c) return;
+      p.dress(c.look);
+      const pose = customerPose(c);
+      p.root.position.set(pose.x, 0, pose.z);
+      p.root.rotation.y = pose.heading;
+      p.carry(c.bought > 0 ? c.crop : null);
+      p.animate(pose.walking ? 1 : 0, now * 7 + i);
+    });
   }
 
   private build(level: number): void {
@@ -157,71 +163,5 @@ export class StandView {
       g.add(fill);
       this.fills.set(id, fill);
     });
-  }
-}
-
-/** A low-poly person who walks along a customer's path, carrying their purchase away. */
-class Person {
-  readonly root = new THREE.Group();
-  private legL: THREE.Mesh;
-  private legR: THREE.Mesh;
-  private armL: THREE.Mesh;
-  private armR: THREE.Mesh;
-  private bag: THREE.Mesh;
-  private styled = -1;
-  private parts: { body: THREE.Mesh; head: THREE.Mesh };
-
-  constructor(private slot: number) {
-    this.legL = box(0.16, 0.8, 0.18, 0x2a3a5a, -0.11, 0.4, 0);
-    this.legR = box(0.16, 0.8, 0.18, 0x2a3a5a, 0.11, 0.4, 0);
-    const body = box(0.46, 0.62, 0.26, 0x3a6ea8, 0, 1.11, 0);
-    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 1), mat(0xf0c8a0));
-    head.position.y = 1.62;
-    head.castShadow = true;
-    this.armL = box(0.12, 0.6, 0.14, 0x3a6ea8, -0.3, 1.1, 0);
-    this.armR = box(0.12, 0.6, 0.14, 0x3a6ea8, 0.3, 1.1, 0);
-    for (const limb of [this.legL, this.legR, this.armL, this.armR]) {
-      // Pivot limbs at the hip / shoulder.
-      const h = (limb.geometry as THREE.BoxGeometry).parameters.height;
-      limb.geometry = limb.geometry.clone().translate(0, -h / 2, 0);
-      limb.position.y += h / 2;
-    }
-    this.bag = box(0.26, 0.24, 0.16, 0xb88a54, 0.32, 0.72, 0.08);
-    this.root.add(this.legL, this.legR, body, head, this.armL, this.armR, this.bag);
-    this.root.visible = false;
-    this.parts = { body, head };
-  }
-
-  update(c: Customer | undefined, now: number): void {
-    if (!c) {
-      this.root.visible = false;
-      return;
-    }
-    this.root.visible = true;
-    if (this.styled !== c.id) {
-      this.styled = c.id;
-      const k = c.look;
-      const shirt = mat(SHIRTS[Math.floor(k * SHIRTS.length) % SHIRTS.length]);
-      this.parts.body.material = shirt;
-      this.armL.material = shirt;
-      this.armR.material = shirt;
-      const legs = mat(TROUSERS[Math.floor(k * 37) % TROUSERS.length]);
-      this.legL.material = legs;
-      this.legR.material = legs;
-      this.parts.head.material = mat(SKIN[Math.floor(k * 53) % SKIN.length]);
-      this.root.scale.setScalar(0.88 + ((k * 97) % 1) * 0.2);
-    }
-    const pose = customerPose(c);
-    this.root.position.set(pose.x, 0, pose.z);
-    this.root.rotation.y = pose.heading;
-    const swing = pose.walking ? Math.sin(now * 7 + this.slot) * 0.5 : 0;
-    this.legL.rotation.x = swing;
-    this.legR.rotation.x = -swing;
-    this.armL.rotation.x = -swing * 0.8;
-    const carrying = c.bought > 0;
-    this.armR.rotation.x = carrying ? -0.2 : swing * 0.8;
-    this.bag.visible = carrying;
-    if (carrying) this.bag.material = mat(PRODUCE_COLOR[c.crop]);
-    this.root.position.y = pose.walking ? Math.abs(Math.sin(now * 7 + this.slot)) * 0.04 : 0;
   }
 }

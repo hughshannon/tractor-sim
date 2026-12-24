@@ -17,6 +17,7 @@ npm run dev        # http://localhost:5000
 | W A S D / Arrows | Drive & steer |
 | Shift | Brake |
 | Space | Lower / raise implement |
+| F | Get out of / into the tractor (on foot: W A S D to walk, Shift to run) |
 | X | Hitch / unhitch an implement |
 | E | Interact: machinery shed, garage & shop, sell grain at silo, refuel, bank, farm stand |
 | 1 – 7 | Choose seed (wheat, corn, canola, potatoes, tomatoes, pumpkins, sunflowers) |
@@ -52,6 +53,14 @@ grain, but the silo won't take them. Drive to the **farm stand** by the road (ea
 the tank. Between 07:00 and 20:00 customers walk in from the road and buy what's on the counter. More kinds of produce
 and lower prices bring more customers; premium prices earn more per sale. Upgrade the roadside cart to a farm stand
 ($6,000) or farm shop ($18,000) for more space and more customers. A wholesaler buys a tank of produce at half price.
+
+**Man the stand yourself:** stop near the stand, press F to climb out, walk up to it and press E (while it is open and has
+stock) for a 75-second serving mini-game. Customers come up four counters with what they want in a speech bubble. W/S
+switches counter and 1 – 4 slides potatoes, tomatoes, pumpkins or sunflowers down it (or pick with A/D and slide with
+Space). Wrong orders slide back and must be caught. Customers served early slide back a tip. You have three hearts, and
+lose one when a customer reaches your end, a returned crate falls, or a crate is sent to nobody. Sales use the stand's real
+stock and pay 25% over the stand price, plus 10% for a perfect shift. Premium prices make customers less patient. The farm
+clock keeps running, but crates still on the counters go back in stock when you pack up.
 
 **Bank:** short of money? The bank, west of the garage, lends up to $8,000 plus half of what you've paid for land,
 buildings and equipment. Interest is 3% per game day. Each morning at 07:30 the bank collects 10% of the balance. If

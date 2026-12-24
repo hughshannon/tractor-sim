@@ -41,6 +41,7 @@ export class MachineryView {
       let view = this.tractors.get(id);
       if (parked && !view) {
         view = new TractorView(false);
+        view.showDriver(false);
         view.setColor(TRACTORS[id].color);
         this.tractors.set(id, view);
         this.scene.add(view.root);
@@ -65,11 +66,11 @@ export class MachineryView {
       const at = hitchPose(id, pose);
       view.root.position.set(at.x, 0, at.z);
       view.root.rotation.y = at.heading;
-      view.guide.visible = game.attached === null;
+      view.guide.visible = game.attached === null && !game.farmer;
       view.paint.color.setHex(!canPull(game.tractorDef, IMPLEMENTS[id]) ? PAD_TOO_WEAK : id === target ? PAD_READY : PAD_IDLE);
     }
 
-    const { x, z } = game.tractor;
+    const { x, z } = game.player;
     const near = Math.abs(x) < SHED.maxX + 4 && z > SHED.minZ - 14 && z < SHED.maxZ + 9;
     this.opacity += ((near ? 0.12 : 1) - this.opacity) * Math.min(1, dt * 6);
     for (const m of this.fading) {
