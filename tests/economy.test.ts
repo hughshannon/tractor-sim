@@ -5,6 +5,7 @@ import {
 } from '../src/sim/equipment';
 import { STORAGE_LEVELS } from '../src/sim/farm';
 import { Field, TileState } from '../src/sim/field';
+import { BAYS, BAY_Z } from '../src/sim/machinery';
 import { Game, START_MONEY } from '../src/sim/game';
 import { priceAt } from '../src/sim/market';
 
@@ -167,15 +168,19 @@ describe('equipment tiers', () => {
     expect(g.attach('plow_xl').ok).toBe(false); // Farmhand 80 is too small
     expect(g.attach('plow_l').ok).toBe(false); // not owned
     g.buyTractor('pro');
+    g.tractor = { ...g.tractor, x: BAYS[3], z: BAY_Z };
+    g.selectTractor('pro');
     expect(g.attach('plow_xl').ok).toBe(true);
   });
 
-  it('detaches an implement the new tractor cannot pull', () => {
+  it('leaves the implement behind when changing tractors', () => {
     const g = new Game();
     g.money = 1e6;
     g.buyImplement('seeder_l');
     g.attach('seeder_l');
-    const r = g.buyTractor('scout');
+    g.buyTractor('scout');
+    g.tractor = { ...g.tractor, x: BAYS[3], z: BAY_Z };
+    const r = g.selectTractor('scout');
     expect(r.ok).toBe(true);
     expect(g.tractorId).toBe('scout');
     expect(g.attached).toBeNull();

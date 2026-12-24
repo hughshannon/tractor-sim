@@ -1,6 +1,7 @@
 import { CROPS, CROP_IDS, FERTILIZER_BONUS, FERTILIZER_COST_PER_TILE } from '../sim/crops';
 import { IMPLEMENTS, IMPLEMENT_KINDS, TRACTORS, canPull, repairCost } from '../sim/equipment';
 import { STORAGE_LEVELS } from '../sim/farm';
+import { isHome } from '../sim/machinery';
 import type { ActionResult, Game } from '../sim/game';
 import { h, money } from './dom';
 
@@ -13,7 +14,7 @@ export function conditionMeter(c: number): HTMLElement {
     h('span.cbar', {}, h('span.cfill', { style: `width:${c * 100}%` })), pct(c));
 }
 
-/** Garage & shop modal: attach implements, buy equipment, tractors and fields, repairs and storage. */
+/** Garage & shop modal: buy equipment, tractors and fields, repairs and storage. */
 export class Shop {
   private el = h('div.shop.hidden');
   private body = h('div.shop-body');
@@ -65,10 +66,12 @@ export class Shop {
       const attached = g.attached === d.id;
       const fits = canPull(g.tractorDef, d);
       let btn: HTMLElement;
-      if (attached) btn = h('button.btn.ghost', { onclick: () => this.act(g.attach(null)) }, 'Detach');
-      else if (owned) {
-        btn = h('button.btn', { disabled: !fits, title: fits ? null : `Needs ${d.power} hp`, onclick: () => this.act(g.attach(d.id)) }, 'Attach');
-      } else btn = h('button.btn.buy', { disabled: g.money < d.price, onclick: () => this.act(g.buyImplement(d.id)) }, `Buy ${money(d.price)}`);
+      const pose = g.parkedImplements.get(d.id);
+      if (attached) btn = h('span.tag', {}, 'Hitched');
+      else if (pose && !isHome(d.id, pose)) {
+        btn = h('button.btn', { title: 'Left out on the farm', onclick: () => this.act(g.returnImplement(d.id)) }, 'Bring back');
+      } else if (owned) btn = h('span.tag', {}, 'In the yard');
+      else btn = h('button.btn.buy', { disabled: g.money < d.price, onclick: () => this.act(g.buyImplement(d.id)) }, `Buy ${money(d.price)}`);
       const extra = d.kind === 'sprayer' ? ` · +${Math.round(FERTILIZER_BONUS * 100)}% yield for $${FERTILIZER_COST_PER_TILE}/tile` : '';
       return h(`div.item${attached ? '.active' : ''}`, {},
         h('div', {},
@@ -83,7 +86,7 @@ export class Shop {
       const current = g.tractorId === d.id;
       let btn: HTMLElement;
       if (current) btn = h('span.tag', {}, 'Driving');
-      else if (owned) btn = h('button.btn', { onclick: () => this.act(g.selectTractor(d.id)) }, 'Drive');
+      else if (owned) btn = h('span.tag', {}, 'In the shed');
       else btn = h('button.btn.buy', { disabled: g.money < d.price, onclick: () => this.act(g.buyTractor(d.id)) }, `Buy ${money(d.price)}`);
       return h(`div.item${current ? '.active' : ''}`, {},
         h('div', {},
@@ -155,8 +158,12 @@ export class Shop {
     );
 
     this.body.replaceChildren(
-      h('section', {}, h('h3', {}, 'Implements'), ...implRows),
-      h('section', {}, h('h3', {}, 'Tractors'), ...tractorRows, h('h3', {}, 'Seed'), ...seedRows),
+      h('section', {}, h('h3', {}, 'Implements'),
+        h('div.dim.note', {}, 'Implements wait in the yard south of the garage. Line a tractor up with one and press X to hitch it.'),
+        ...implRows),
+      h('section', {}, h('h3', {}, 'Tractors'),
+        h('div.dim.note', {}, 'Change tractors by parking in an empty bay of the machinery shed.'),
+        ...tractorRows, h('h3', {}, 'Seed'), ...seedRows),
       workshop,
       h('section', {}, h('h3', {}, 'Land'), ...fieldRows),
       storage,
