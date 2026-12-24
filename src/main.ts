@@ -6,6 +6,8 @@ import { Effects } from './render/effects';
 import { FieldView, setCropViewer } from './render/fieldView';
 import { DayNight, Lamps } from './render/lighting';
 import { createScene, warmUp } from './render/scene';
+import { createFarmer } from './render/person';
+import { ShiftView } from './render/shiftView';
 import { TractorView } from './render/tractorView';
 import { MachineryView } from './render/machineryView';
 import { StandView } from './render/standView';
@@ -21,6 +23,7 @@ import { Graphics } from './ui/graphics';
 import { Hud } from './ui/hud';
 import { Machinery } from './ui/machinery';
 import { Shop } from './ui/shop';
+import { ShiftHud } from './ui/shift';
 import { Silo } from './ui/silo';
 import { Stand } from './ui/stand';
 import { saveControls } from './ui/saveControls';
@@ -48,6 +51,9 @@ const fieldViews = game.fields.map((f) => {
 const effects = new Effects(scene, game, dirtAreas, sun, hemi);
 const tractorView = new TractorView();
 scene.add(tractorView.root);
+const farmerView = createFarmer();
+scene.add(farmerView.root);
+const shiftView = new ShiftView();
 const rig = new CameraRig(camera, renderer.domElement);
 rig.setCabAnchor(tractorView.eye);
 rig.setObstacles(BUILDINGS.map((b) => b.box), [...canopies, ...game.boulders, ...machineryView.cover]);
@@ -58,6 +64,7 @@ const shop = new Shop(uiRoot, game, () => (input.enabled = true));
 const silo = new Silo(uiRoot, game, () => (input.enabled = true));
 const bank = new Bank(uiRoot, game, () => (input.enabled = true));
 const stand = new Stand(uiRoot, game, () => (input.enabled = true));
+const shiftHud = new ShiftHud(uiRoot, game);
 const machinery = new Machinery(uiRoot, game, () => (input.enabled = true));
 saveControls(uiRoot, saves, loaded);
 if (loaded.status === 'loaded') hud.toggleHelp(false);
@@ -89,8 +96,19 @@ uiRoot.append(muteBtn);
 
 const panels = { shop, silo, bank, stand, machinery };
 const openPanel = () => Object.values(panels).find((p) => p.open);
-const paused = () => openPanel() !== undefined || hud.helpVisible;
+const paused = () => openPanel() !== undefined || hud.helpVisible || (game.shift !== null && shiftHud.paused);
 
+// During a shift at the stand every key but mute goes to the mini-game.
+input.capture = (code) => {
+  if (!game.shift || code === 'KeyM') return false;
+  shiftHud.key(code);
+  return true;
+};
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (!game.shift) return;
+  const lane = shiftView.laneAt((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2);
+  if (lane !== null) shiftHud.goTo(lane);
+});
 input.on('Space', () => !paused() && game.toggleLower());
 input.on('KeyX', () => !paused() && game.report(game.toggleHitch()));
 input.on('KeyE', () => {
@@ -104,13 +122,14 @@ input.on('KeyE', () => {
     panels[panel].show();
   }
 });
+input.on('KeyF', () => !paused() && game.toggleOnFoot());
 input.on('Escape', () => {
   const open = openPanel();
   if (open) open.close();
   else hud.toggleHelp(false);
 });
 input.on('KeyH', () => !openPanel() && hud.toggleHelp());
-input.on('KeyC', () => game.notify(CAMERA_MODE_NAMES[rig.toggle()], 'info', 0));
+input.on('KeyC', () => game.notify(CAMERA_MODE_NAMES[rig.toggle(game.farmer !== null)], 'info', 0));
 input.on('KeyM', toggleMute);
 input.on('KeyG', () => game.notify(`Graphics: ${graphics.cycle()}`, 'info', 0));
 CROP_IDS.forEach((id, i) => input.on([`Digit${i + 1}`, `Numpad${i + 1}`], () => !paused() && game.setSeed(id)));
@@ -139,6 +158,9 @@ let acc = 0;
 /** The tractor one simulation step ago, and as drawn: in between the two steps nearest this frame. */
 let previous = { ...game.tractor };
 const drawnTractor = { ...game.tractor };
+/** The same for the farmer on foot. */
+let previousFarmer: typeof game.farmer = null;
+const drawnFarmer = { ...game.tractor };
 function frame(now: number) {
   graphics.frame((now - last) / 1000);
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -149,18 +171,38 @@ function frame(now: number) {
     acc += dt;
     while (acc >= STEP) {
       previous = { ...game.tractor };
+      previousFarmer = game.farmer && { ...game.farmer };
       game.update(STEP, drive);
       acc -= STEP;
     }
   }
 
-  const t = followTractor(drawnTractor, previous, game.tractor, paused() ? 1 : acc / STEP);
+  shiftHud.update();
+  if (game.shift) {
+    shiftView.update(game.shift, game.standStock, paused() ? 0 : dt, now / 1000);
+    shiftView.frame(camera.aspect);
+    sound.update({ rpm: 0, load: 0, working: null, speed: 0, engineOn: false });
+    renderer.render(shiftView.scene, shiftView.camera);
+    requestAnimationFrame(frame);
+    return;
+  }
+
+  const k = paused() ? 1 : acc / STEP;
+  const t = followTractor(drawnTractor, previous, game.tractor, k);
+  const farmer = game.farmer && followTractor(drawnFarmer, previousFarmer ?? game.farmer, game.farmer, k);
   tractorView.setColor(game.tractorDef.color);
   tractorView.setImplement(game.implement);
-  tractorView.update(t, game.lowerAnim, now / 1000);
+  tractorView.update(t, game.lowerAnim, now / 1000, !farmer);
+  tractorView.showDriver(!farmer && rig.mode !== 'cab');
+  farmerView.root.visible = farmer !== null;
+  if (farmer) {
+    farmerView.root.position.set(farmer.x, 0, farmer.z);
+    farmerView.root.rotation.y = farmer.heading;
+    farmerView.animate(Math.min(1.5, Math.abs(farmer.speed) / 4), farmer.odometer * 2.6);
+  }
   machineryView.update(game, dt);
   standView.update(game, now / 1000);
-  rig.update(t, dt, game.lowerAnim);
+  rig.update(farmer ?? t, dt, farmer ? 0 : game.lowerAnim, farmer !== null);
   const viewer = { x: camera.position.x, y: camera.position.y, z: camera.position.z, quality };
   setCropViewer(viewer);
   for (const v of fieldViews) v.update(dt, viewer);
@@ -169,7 +211,7 @@ function frame(now: number) {
   lampLevel += ((lampsOn(game.time) ? 1 : 0) - lampLevel) * Math.min(1, dt * 1.5);
   farmLamps.set(lampLevel);
   tractorView.lamps.set(lampLevel);
-  tractorView.showBeam(rig.mode !== 'cab');
+  tractorView.showBeam(rig.mode !== 'cab' || farmer !== null);
   hudTime += dt;
   if (hudTime >= HUD_INTERVAL) {
     hud.update(hudTime);
@@ -184,6 +226,7 @@ function frame(now: number) {
     load: game.workingNow ? 1 : game.lowered ? 0.3 : 0,
     working: game.workingNow && !paused() ? game.implement!.kind : null,
     speed,
+    engineOn: !farmer,
   });
 
   renderer.render(scene, camera);

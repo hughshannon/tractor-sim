@@ -25,6 +25,8 @@ const DRIVE = { height: 5.6, lookY: 2.6 };
 const WORK = { height: 8.2, lookY: 1.4 };
 /** High enough to see over trees and boulders and, close up, over a tall implement. */
 const RAISED_HEIGHT = 10.5;
+/** The camera sits this much closer to the farmer on foot than to the tractor. */
+const ON_FOOT_SCALE = 0.55;
 const MIN_HEIGHT = 3.6;
 const MIN_DISTANCE = 3;
 /** How far ahead of the tractor to centre the shadow area, towards what the camera sees. */
@@ -86,9 +88,10 @@ export class CameraRig {
     this.tall = tall;
   }
 
-  /** Cycle chase → cab → overhead. Returns the new mode. */
-  toggle(): CameraMode {
+  /** Cycle chase → cab → overhead (there is no cab view on foot). Returns the new mode. */
+  toggle(onFoot = false): CameraMode {
     this.mode = MODES[(MODES.indexOf(this.mode) + 1) % MODES.length];
+    if (onFoot && this.mode === 'cab') this.mode = 'overhead';
     this.lookYaw = this.lookPitch = 0;
     this.dragging = false;
     // Snap rather than glide when leaving the cab so the camera doesn't sweep through the tractor.
@@ -96,9 +99,12 @@ export class CameraRig {
     return this.mode;
   }
 
-  /** `working` is 0 with the implement raised, 1 lowered. */
-  update(t: TractorState, dt: number, working = 0): void {
-    const cab = this.mode === 'cab' && this.eye !== null;
+  /**
+   * Follow the tractor, or the farmer (from closer in) when on foot.
+   * `working` is 0 with the implement raised, 1 lowered.
+   */
+  update(t: TractorState, dt: number, working = 0, onFoot = false): void {
+    const cab = this.mode === 'cab' && !onFoot && this.eye !== null;
     this.setLens(cab ? CAB_FOV : DEFAULT_FOV, cab ? CAB_NEAR : DEFAULT_NEAR);
 
     // Follow heading lazily; when reversing keep the camera behind the tractor's nose direction.
@@ -118,19 +124,21 @@ export class CameraRig {
 
     const target = new THREE.Vector3(t.x, 0, t.z);
     const desired = new THREE.Vector3();
-    if (this.mode === 'follow') {
+    if (this.mode !== 'overhead') {
       const bx = -Math.sin(this.yaw), bz = -Math.cos(this.yaw);
-      const want = CHASE_DISTANCE * this.zoom;
+      const scale = this.zoom * (onFoot ? ON_FOOT_SCALE : 1);
+      const want = CHASE_DISTANCE * scale;
       const clear = cameraClearance(t.x, t.z, bx, bz, want, this.boxes, this.tall);
       const dist = Math.max(MIN_DISTANCE, clear.distance);
-      let height = Math.max(MIN_HEIGHT, (DRIVE.height + (WORK.height - DRIVE.height) * working) * this.zoom);
-      if (clear.blocked) height = Math.max(height, RAISED_HEIGHT);
+      let height = Math.max(MIN_HEIGHT, (DRIVE.height + (WORK.height - DRIVE.height) * working) * scale);
+      const raised = onFoot && !clear.blocked ? RAISED_HEIGHT * ON_FOOT_SCALE : RAISED_HEIGHT;
+      if (clear.blocked) height = Math.max(height, raised);
       // Backed up against a wall: trade distance for height so the tractor stays in frame.
-      height += Math.max(0, RAISED_HEIGHT - height) * (1 - Math.min(1, dist / want));
+      height += Math.max(0, raised - height) * (1 - Math.min(1, dist / want));
       desired.set(t.x + bx * dist, height, t.z + bz * dist);
-      target.y = DRIVE.lookY + (WORK.lookY - DRIVE.lookY) * working;
+      target.y = onFoot ? 1.4 : DRIVE.lookY + (WORK.lookY - DRIVE.lookY) * working;
       // Look a little ahead, but less so when pressed up close or the tractor drops out of frame.
-      const lead = 4 * Math.min(1, dist / want);
+      const lead = (onFoot ? 2 : 4) * Math.min(1, dist / want);
       target.x -= bx * lead;
       target.z -= bz * lead;
     } else {

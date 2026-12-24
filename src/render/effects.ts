@@ -122,7 +122,8 @@ export class Effects {
 
   private exhaust(dt: number, throttle: number): void {
     const { game } = this;
-    if (game.fuel <= 0) return;
+    // The engine is off with an empty tank or with the farmer out of the cab.
+    if (game.fuel <= 0 || game.farmer) return;
     const load = Math.min(1, throttle * 0.6 + (game.workingNow ? 0.5 : 0));
     // Worn engines smoke: darker and thicker as condition falls below half.
     const worn = Math.max(0, 1 - game.tractorWear * 2);

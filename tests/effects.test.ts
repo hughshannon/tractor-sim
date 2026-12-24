@@ -85,6 +85,14 @@ describe('effects', () => {
     expect(fx.puffs.count).toBe(before);
   });
 
+  it('stops the exhaust while the farmer is out of the tractor', () => {
+    const { game, fx, run } = setup(0, 0);
+    game.toggleOnFoot();
+    expect(game.farmer).not.toBeNull();
+    run(1);
+    expect(fx.puffs.count).toBe(0);
+  });
+
   it('chips stone on a bump', () => {
     const { fx } = setup(0, 0);
     fx.bump();

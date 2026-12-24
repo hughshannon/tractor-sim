@@ -130,3 +130,38 @@ body { font: 14px/1.35 system-ui, -apple-system, 'Segoe UI', sans-serif; color: 
 .seed-row { flex-wrap: wrap; max-width: 560px; margin-left: auto; margin-right: auto; }
 .chip.veg:not(.active) { background: rgba(240, 130, 40, 0.22); }
 .item.stock { flex-direction: column; align-items: stretch; gap: 3px; }
+
+/* Manning the farm stand: the rest of the HUD makes way for the shift. */
+#ui.serving > :not(.shift, .mute-btn) { display: none !important; }
+.shift { position: absolute; inset: 0; pointer-events: none !important; }
+.shift-bar {
+  top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 26px;
+  font-size: 20px; font-weight: 800; white-space: nowrap;
+}
+.shift-time { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+.shift-money { color: #9cf27a; min-width: 64px; text-align: right; }
+.shift-crates { bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: auto; }
+.shift-crate {
+  position: relative; display: flex; flex-direction: column; align-items: center; width: 96px; padding: 5px 4px; font: inherit; color: inherit;
+  background: rgba(255, 255, 255, 0.08); border: 2px solid transparent; border-radius: 9px; cursor: pointer; touch-action: manipulation;
+}
+.shift-crate .icon { font-size: 24px; line-height: 1.2; }
+.shift-crate .key { position: absolute; top: 4px; left: 7px; color: #ffd23a; font-weight: 800; }
+.shift-crate.active { border-color: #ffd23a; background: rgba(255, 210, 58, 0.18); }
+.shift-crate.empty { opacity: 0.4; }
+.shift-card {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(460px, 92vw); padding: 22px 28px;
+  background: rgba(24, 30, 20, 0.95); border-radius: 14px; text-align: center; pointer-events: auto;
+}
+.shift-card h2 { margin: 0 0 10px; }
+.shift-card table { margin: 10px auto; text-align: left; }
+.shift-card td { padding: 2px 10px; }
+.shift-card .key { color: #ffd23a; font-weight: 700; white-space: nowrap; }
+.shift-card .row { font-size: 16px; padding: 2px 30px; }
+.shift-card .total { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, 0.2); color: #9cf27a; font-size: 20px; }
+.shift-card .btn { margin-top: 12px; }
+.shift-card .btns { justify-content: center; }
+.shift-card p.dim { margin: 6px 0; }
+@media (max-width: 480px) { .shift-crate { width: 78px; font-size: 12px; } }
+#ui.serving > .mute-btn { left: 12px; top: auto; bottom: 12px; }
+@media (max-width: 640px) { #ui.serving > .mute-btn { bottom: 118px; } }

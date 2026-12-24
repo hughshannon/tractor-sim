@@ -5,12 +5,14 @@ export class Input {
   private down = new Set<string>();
   private bindings = new Map<string, () => void>();
   enabled = true;
+  /** While set, returns true for keys it takes over from the normal bindings. */
+  capture: ((code: string) => boolean) | null = null;
 
   constructor() {
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
-      if (!e.repeat) this.bindings.get(e.code)?.();
+      if (!e.repeat && !this.capture?.(e.code)) this.bindings.get(e.code)?.();
       this.down.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
