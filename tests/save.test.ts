@@ -53,7 +53,7 @@ describe('farm save data', () => {
     expect(restored.fields[0].state[0]).toBe(TileState.Ripe);
     expect(restored.fields[0].harvest(0)?.crop).toBe('corn');
     expect(restored.buyImplement('seeder_l').ok).toBe(false);
-    expect(restored.selectTractor('basic').ok).toBe(true);
+    expect(restored.parkedTractors.has('pro')).toBe(true);
   });
 
   it('round trips wear, storage and fertilized tiles', () => {

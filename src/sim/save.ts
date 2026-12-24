@@ -1,15 +1,16 @@
 import { CROP_IDS, GRAIN_IDS, PRODUCE_IDS } from './crops';
 import { IMPLEMENTS, TRACTORS, canPull } from './equipment';
 import { STORAGE_LEVELS, WORLD_HALF, createFields } from './farm';
+import { BAYS, IMPLEMENT_SPOTS } from './machinery';
 import { NO_CROP, TileState } from './field';
 import { Game } from './game';
 import { PRICE_LEVELS, STAND_LEVELS } from './stand';
 
 export const SAVE_KEY = 'tractor-farm.save';
 export const BACKUP_KEY = 'tractor-farm.previous-save';
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 /** Older versions decodeSave can upgrade. */
-const MIGRATABLE = [1, 2, 3, 4];
+const MIGRATABLE = [1, 2, 3, 4, 5];
 
 /** Only simulation state belongs in a save; definitions and effects stay in code. */
 export function snapshot(game: Game) {
@@ -22,6 +23,8 @@ export function snapshot(game: Game) {
     ownedTractors: [...game.ownedTractors],
     ownedImplements: [...game.ownedImplements],
     attached: game.attached,
+    parkedTractors: Object.fromEntries([...game.parkedTractors].map(([id, p]) => [id, { ...p, grain: { ...p.grain } }])),
+    parkedImplements: Object.fromEntries([...game.parkedImplements].filter(([id]) => game.ownedImplements.has(id)).map(([id, p]) => [id, { ...p }])),
     lowered: game.lowered,
     lowerAnim: game.lowerAnim,
     seedCrop: game.seedCrop,
@@ -82,7 +85,8 @@ const conditions = (value: unknown, owned: string[]): value is Record<string, nu
 /**
  * Upgrade an older save to the current shape, one version at a time. Version 1 gains equipment in perfect
  * condition, no storage and no fertilized tiles; version 2 gains no loan and an empty roadside cart;
- * version 3 gains the boulder fields, unowned and untouched; version 4 gets the one-time loan amnesty.
+ * version 3 gains the boulder fields, unowned and untouched; version 4 gets the one-time loan amnesty;
+ * version 5 gains the machinery shed, with spare tractors and implements parked in it.
  * The result still goes through full validation.
  */
 function migrate(value: RecordValue): RecordValue {
@@ -90,7 +94,22 @@ function migrate(value: RecordValue): RecordValue {
   if (value.version === 2) value = migrate2(value);
   if (value.version === 3) value = migrate3(value);
   if (value.version === 4) value = migrate4(value);
+  if (value.version === 5) value = migrate5(value);
   return value;
+}
+
+/** Park everything that is not in use: spare tractors fuelled up in the shed, implements on their yard spots. */
+function migrate5(value: RecordValue): RecordValue {
+  const spare = (owned: unknown, used: unknown, definitions: object) =>
+    (Array.isArray(owned) ? owned : []).filter((id): id is string => known(id, definitions) && id !== used);
+  return {
+    ...value,
+    version: 6,
+    parkedTractors: Object.fromEntries(spare(value.ownedTractors, value.tractorId, TRACTORS)
+      .map((id, bay) => [id, { bay, fuel: TRACTORS[id].fuelCapacity, grain: { crop: null, amount: 0 } }])),
+    parkedImplements: Object.fromEntries(spare(value.ownedImplements, value.attached, IMPLEMENTS)
+      .map((id) => [id, { ...IMPLEMENT_SPOTS[id] }])),
+  };
 }
 
 /** One-time bank amnesty: every outstanding loan and missed instalment is written off. */
@@ -143,6 +162,30 @@ function migrate1(value: RecordValue): RecordValue {
   };
 }
 
+const tank = (value: unknown, capacity: number): boolean =>
+  record(value) && number(value.amount, 0, capacity) && (value.amount === 0 ? value.crop === null : crop(value.crop));
+
+/** Exactly the tractors not being driven, each in its own bay. */
+function parkedTractors(value: unknown, ids: string[]): boolean {
+  if (!record(value) || Object.keys(value).length !== ids.length) return false;
+  const bays = new Set<unknown>();
+  return ids.every((id) => {
+    const p = Object.hasOwn(value, id) ? value[id] : null;
+    if (!record(p) || !integer(p.bay, 0, BAYS.length - 1) || bays.has(p.bay)) return false;
+    bays.add(p.bay);
+    return number(p.fuel, 0, TRACTORS[id].fuelCapacity) && tank(p.grain, TRACTORS[id].grainCapacity);
+  });
+}
+
+/** Exactly the implements not hitched, each somewhere in the world (they can hang a little over the edge). */
+function parkedImplements(value: unknown, ids: string[]): boolean {
+  return record(value) && Object.keys(value).length === ids.length && ids.every((id) => {
+    const p = Object.hasOwn(value, id) ? value[id] : null;
+    return record(p) && number(p.x, -WORLD_HALF - 5, WORLD_HALF + 5) && number(p.z, -WORLD_HALF - 5, WORLD_HALF + 5)
+      && number(p.heading, -Number.MAX_SAFE_INTEGER);
+  });
+}
+
 /** Reject the whole save on any mismatch, before touching a running game. */
 function valid(value: unknown, game: Game): value is Save {
   if (!record(value) || value.version !== SAVE_VERSION
@@ -159,6 +202,8 @@ function valid(value: unknown, game: Game): value is Save {
 
   const def = TRACTORS[value.tractorId];
   if (value.attached !== null && !canPull(def, IMPLEMENTS[value.attached])) return false;
+  if (!parkedTractors(value.parkedTractors, value.ownedTractors.filter((id) => id !== value.tractorId))
+    || !parkedImplements(value.parkedImplements, value.ownedImplements.filter((id) => id !== value.attached))) return false;
   const stored = amounts(value.storage, GRAIN_IDS);
   if (stored < 0 || stored > STORAGE_LEVELS[value.storageLevel].capacity) return false;
   if (!number(value.loan) || !integer(value.loanMissed, 0, Number.MAX_SAFE_INTEGER)
@@ -169,14 +214,12 @@ function valid(value: unknown, game: Game): value is Save {
   if (stocked < 0 || stocked > STAND_LEVELS[value.standLevel].capacity) return false;
 
   const t = value.tractor;
-  const grain = value.grain;
   if (!record(t) || !number(t.x, -WORLD_HALF + 2, WORLD_HALF - 2)
     || !number(t.z, -WORLD_HALF + 2, WORLD_HALF - 2)
     || !number(t.heading, -Number.MAX_SAFE_INTEGER) || !number(t.speed, -4, def.maxSpeed)
     || !number(t.steer, -0.6, 0.6) || !number(t.odometer, -Number.MAX_SAFE_INTEGER)
     || !number(value.fuel, 0, def.fuelCapacity)
-    || !record(grain) || !number(grain.amount, 0, def.grainCapacity)
-    || (grain.amount === 0 ? grain.crop !== null : !crop(grain.crop))
+    || !tank(value.grain, def.grainCapacity)
     || !record(value.stats) || !number(value.stats.earned) || !number(value.stats.harvested) || !number(value.stats.standEarned)
     || !Array.isArray(value.fields) || value.fields.length !== game.fields.length) return false;
 
@@ -224,6 +267,8 @@ export function decodeSave(raw: string): Game {
   game.ownedTractors = new Set(value.ownedTractors);
   game.ownedImplements = new Set(value.ownedImplements);
   game.attached = value.attached;
+  game.parkedTractors = new Map(Object.entries(value.parkedTractors));
+  game.parkedImplements = new Map(Object.entries(value.parkedImplements));
   game.lowered = value.lowered;
   game.lowerAnim = value.lowerAnim;
   game.seedCrop = value.seedCrop;
