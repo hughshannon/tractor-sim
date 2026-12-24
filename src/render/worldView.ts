@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { BUILDINGS, WORLD_HALF, ZONES, type Building } from '../sim/farm';
 import { COURT } from '../sim/machinery';
 import type { Field } from '../sim/field';
+import type { Box } from '../sim/tractor';
 import type { Canopy } from './cameraClearance';
 import { Lamps, glowMaterial, glowTexture } from './lighting';
 import { box, cyl, hash, labelSprite, mat } from './util';
 
-/** Build everything static. Returns the tree crowns, which the chase camera has to see over. */
-export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): Canopy[] {
+/** Build everything static. Returns the tree crowns, which the chase camera has to see over, and the dirt areas. */
+export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): { canopies: Canopy[]; dirtAreas: Box[] } {
   for (const b of BUILDINGS) if (b.kind !== 'stand') scene.add(buildBuilding(b));
   buildFloodlights(scene, lamps);
   buildFieldLights(scene, fields, lamps);
@@ -30,9 +31,11 @@ export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): C
   }
 
   // Gravel yard and dirt tracks.
+  const dirtAreas: Box[] = [];
   const dirt = (w: number, d: number, x: number, z: number, color = 0xa08a62) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), mat(color));
     m.position.set(x, 0.01, z);
+    dirtAreas.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
     m.receiveShadow = true;
     scene.add(m);
   };
@@ -88,7 +91,7 @@ export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): C
     im.receiveShadow = true;
     scene.add(im);
   }
-  return canopies;
+  return { canopies, dirtAreas };
 }
 
 function buildBuilding(b: Building): THREE.Group {

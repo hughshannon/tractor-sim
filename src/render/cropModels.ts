@@ -558,12 +558,16 @@ export function cropGeometries(): THREE.BufferGeometry[][] {
 /** Shared clock for crop sway; advance it once per frame. */
 export const windTime = { value: 0 };
 
+/** Tractor position (x, z) and heading (sin, cos). Crops lean away from it and flatten underneath. */
+export const tractorPush = { value: new THREE.Vector4(1e5, 1e5, 0, 1) };
+
 /** Bend vertices in world space after the instance transform, so neighbouring plants sway together. */
 function addWind(material: THREE.Material): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windTime;
+    shader.uniforms.uTractor = tractorPush;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;\nuniform vec4 uTractor;')
       .replace('#include <project_vertex>', /* glsl */ `
         vec4 mvPosition = vec4( transformed, 1.0 );
         #ifdef USE_INSTANCING
@@ -576,6 +580,13 @@ function addWind(material: THREE.Material): void {
         float bend = gust * 0.06 * h * sqrt( h );
         mvPosition.x += bend;
         mvPosition.z += bend * 0.45;
+        // Distance from the tractor's centre line, treated as a 4 m long capsule.
+        vec2 rel = wp.xz - uTractor.xy;
+        vec2 away = rel - uTractor.zw * clamp( dot( rel, uTractor.zw ), -1.6, 2.0 );
+        float gap = length( away );
+        float push = 1.0 - smoothstep( 1.0, 2.0, gap );
+        mvPosition.xz += away / max( gap, 0.05 ) * push * h * 0.45;
+        mvPosition.y *= 1.0 - 0.7 * push;
         mvPosition = modelViewMatrix * mvPosition;
         gl_Position = projectionMatrix * mvPosition;
       `);

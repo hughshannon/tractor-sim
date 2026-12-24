@@ -92,4 +92,5 @@ and use **Deploy → Static** (build: `npm ci && npm run build`, public dir: `di
 - [x] Day/night cycle (10-minute days, floodlit yard, tractor headlights & work lights, field-edge lights)
 - [x] Gradient sky with sun, moon and drifting clouds; low chase camera that rises while working
 - [ ] M5 Seasons, weather, save/load
-- [ ] M6 Particles, minimap, touch controls
+- [x] Effects: wheel dust, exhaust, soil, chaff and spray; crops part around the tractor
+- [ ] M6 Minimap, touch controls

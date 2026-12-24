@@ -2,6 +2,7 @@ import './style.css';
 import { SoundEngine } from './audio/sound';
 import { Input } from './core/input';
 import { CAMERA_MODE_NAMES, CameraRig } from './render/cameraRig';
+import { Effects } from './render/effects';
 import { FieldView } from './render/fieldView';
 import { DayNight, Lamps } from './render/lighting';
 import { createScene } from './render/scene';
@@ -31,7 +32,7 @@ const loaded = saves.load();
 const game = loaded.game;
 const { renderer, scene, camera, sun, hemi } = createScene(container);
 const farmLamps = new Lamps();
-const canopies = buildWorld(scene, game.fields, farmLamps);
+const { canopies, dirtAreas } = buildWorld(scene, game.fields, farmLamps);
 const standView = new StandView(scene, farmLamps);
 const machineryView = new MachineryView(scene, farmLamps);
 const dayNight = new DayNight(scene, sun, hemi);
@@ -41,6 +42,7 @@ const fieldViews = game.fields.map((f) => {
   scene.add(v.group);
   return v;
 });
+const effects = new Effects(scene, game, dirtAreas, sun, hemi);
 const tractorView = new TractorView();
 scene.add(tractorView.root);
 const rig = new CameraRig(camera, renderer.domElement);
@@ -58,7 +60,10 @@ saveControls(uiRoot, saves, loaded);
 if (loaded.status === 'loaded') hud.toggleHelp(false);
 
 const sound = new SoundEngine();
-game.onEvent = (e) => sound.play(e);
+game.onEvent = (e) => {
+  sound.play(e);
+  if (e === 'bump') effects.bump();
+};
 
 const muteBtn = document.createElement('button');
 muteBtn.className = 'mute-btn';
@@ -135,6 +140,7 @@ function frame(now: number) {
 
   const speed = Math.abs(t.speed);
   const throttle = paused() ? 0 : Math.abs(drive.throttle);
+  effects.update(paused() ? 0 : dt, throttle, lampLevel);
   sound.update({
     rpm: (speed / game.tractorDef.maxSpeed) * 0.75 + throttle * 0.25,
     load: game.workingNow ? 1 : game.lowered ? 0.3 : 0,
