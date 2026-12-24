@@ -93,6 +93,13 @@ body { font: 14px/1.35 system-ui, -apple-system, 'Segoe UI', sans-serif; color: 
   position: absolute; top: 12px; left: 232px; width: 38px; height: 38px; border-radius: 10px; border: 0;
   background: rgba(24, 30, 20, 0.78); font-size: 18px; cursor: pointer;
 }
+.gfx-btn {
+  position: absolute; top: 58px; left: 232px; height: 28px; padding: 0 10px; border-radius: 8px; border: 0;
+  background: rgba(24, 30, 20, 0.78); color: #dedbcd; font: 12px system-ui, sans-serif; cursor: pointer; white-space: nowrap;
+}
+.gfx-btn:hover { background: rgba(48, 60, 40, 0.9); }
+/* Blurring what's behind the panels is expensive on older graphics chips. */
+.no-blur * { backdrop-filter: none !important; }
 .mute-btn:hover { background: rgba(48, 60, 40, 0.9); }
 
 .save-controls { left: 12px; top: 190px; width: 210px; }

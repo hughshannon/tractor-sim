@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WORLD_HALF } from '../sim/farm';
+import type { QualitySettings } from './quality';
 import { hash } from './util';
 
 export interface SceneBundle {
@@ -9,6 +10,7 @@ export interface SceneBundle {
   sun: THREE.DirectionalLight;
   hemi: THREE.HemisphereLight;
   resize(): void;
+  setQuality(s: QualitySettings, scale: number): void;
 }
 
 export function createScene(container: HTMLElement): SceneBundle {
@@ -46,7 +48,33 @@ export function createScene(container: HTMLElement): SceneBundle {
   window.addEventListener('resize', resize);
   resize();
 
-  return { renderer, scene, camera, sun, hemi, resize };
+  /** `scale` shrinks the rendered resolution further on machines that can't keep up. */
+  const setQuality = (s: QualitySettings, scale: number) => {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, s.pixelRatio) * scale);
+    if (sun.shadow.mapSize.x !== s.shadowMap) {
+      sun.shadow.mapSize.set(s.shadowMap, s.shadowMap);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+  };
+
+  return { renderer, scene, camera, sun, hemi, resize, setQuality };
+}
+
+/**
+ * Draw one frame of everything, on screen or not, so shaders are built and data is on the graphics chip
+ * before play starts. Compiling alone isn't enough: many drivers finish the job on first use.
+ */
+export function warmUp(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
+  const culled: THREE.Object3D[] = [];
+  scene.traverse((o) => {
+    if (!o.frustumCulled) return;
+    o.frustumCulled = false;
+    culled.push(o);
+  });
+  renderer.compile(scene, camera);
+  renderer.render(scene, camera);
+  for (const o of culled) o.frustumCulled = true;
 }
 
 function createGround(): THREE.Group {

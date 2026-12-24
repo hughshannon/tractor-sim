@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ImplementDef } from '../sim/equipment';
 import type { TractorState } from '../sim/tractor';
 import { Lamps, glowMaterial, glowTexture } from './lighting';
+import { bake } from './bake';
 import { createFarmer } from './person';
 import { box, cyl, mat } from './util';
 
@@ -22,7 +23,7 @@ function wheel(r: number, w: number): THREE.Group {
     t.rotation.x = -a;
     g.add(t);
   }
-  return g;
+  return bake(g);
 }
 
 export class TractorView {
@@ -114,6 +115,9 @@ export class TractorView {
     b.add(this.exhaust);
     this.root.add(b);
     if (lights) this.buildLights();
+    bake(this.steeringWheel);
+    bake(this.driver.root);
+    bake(b, [this.steeringWheel, this.driver.root]);
 
     for (const side of [-1, 1]) {
       const rw = wheel(REAR_R, 0.55);
@@ -324,5 +328,8 @@ export function buildImplement(def: ImplementDef, parked = false): { group: THRE
     lift.add(reel);
     spin = reel;
   }
+  if (spin) bake(spin);
+  bake(lift, spin ? [spin] : []);
+  bake(group, [lift]);
   return { group, lift, spin };
 }

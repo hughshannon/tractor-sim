@@ -39,7 +39,8 @@ interface LensEntry { mat: THREE.MeshBasicMaterial; off: THREE.Color; on: THREE.
 
 /**
  * Everything that switches on at night: real lights, additive glows and emissive lenses.
- * Lights stay in the scene at zero intensity in daytime so shaders never recompile.
+ * Every light costs time on every lit pixel, so unlit ones are taken out of the scene. That needs a second
+ * set of shaders; `main` compiles both up front so dusk doesn't stutter.
  */
 export class Lamps {
   private lights: LightEntry[] = [];
@@ -68,7 +69,10 @@ export class Lamps {
   set(level: number): void {
     if (Math.abs(level - this.level) < 1e-3) return;
     this.level = level;
-    for (const l of this.lights) l.light.intensity = l.max * level;
+    for (const l of this.lights) {
+      l.light.intensity = l.max * level;
+      l.light.visible = level > 0.01;
+    }
     for (const g of this.glows) {
       g.mat.opacity = g.max * level;
       g.mat.visible = level > 0.01;

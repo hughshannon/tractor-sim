@@ -130,3 +130,21 @@ export function segmentDistance(px: number, pz: number, ax: number, az: number, 
   const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / len2)) : 0;
   return Math.hypot(px - (ax + vx * t), pz - (az + vz * t));
 }
+
+/** Farthest a tractor can plausibly move in one step (m); anything more was a jump, such as changing tractor. */
+const JUMP = 2;
+
+/**
+ * Set `out` to the tractor `k` (0..1) of the way between two simulation steps. The simulation runs at a fixed
+ * rate that rarely lines up with the screen's, and drawing whole steps makes motion judder.
+ */
+export function followTractor(out: TractorState, from: TractorState, to: TractorState, k: number): TractorState {
+  Object.assign(out, to);
+  if (Math.hypot(to.x - from.x, to.z - from.z) > JUMP) return out;
+  const turn = Math.atan2(Math.sin(to.heading - from.heading), Math.cos(to.heading - from.heading));
+  out.x = from.x + (to.x - from.x) * k;
+  out.z = from.z + (to.z - from.z) * k;
+  out.heading = to.heading - turn * (1 - k);
+  out.odometer = from.odometer + (to.odometer - from.odometer) * k;
+  return out;
+}

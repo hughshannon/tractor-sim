@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { CROP_IDS, type CropId } from '../sim/crops';
-import { Field, TileState } from '../sim/field';
+import { Field, TILE_SIZE, TileState } from '../sim/field';
 import {
-  GROUND_TINT, TURN_TINT, Stage, cropGeometries, cropMaterials, cropStage, stageScale, windTime,
+  GROUND_TINT, TURN_TINT, Stage, cropGeometries, cropLods, cropMaterials, cropStage, cropView, stageScale, windTime,
 } from './cropModels';
+import type { QualitySettings } from './quality';
 import { hash, labelSprite } from './util';
 
 const PX = 4; // texture pixels per tile
@@ -25,19 +26,53 @@ const SOIL: Record<TileState, [number, number, number]> = {
 
 const ROUGH: [number, number, number] = [92, 128, 58];
 
+/** Crops are drawn in square chunks this many tiles across, each culled and simplified on its own. */
+const CHUNK = 6;
+/** Seconds for growth to be redrawn across the whole field, a few chunks per frame. */
+const GROWTH_REFRESH = 0.5;
+
+/** Where the camera is and how much detail to draw. Fields updated without one draw everything in full. */
+export interface CropViewer {
+  x: number;
+  y: number;
+  z: number;
+  quality: QualitySettings;
+}
+
+/** Start shrinking crops at this share of the draw distance. */
+const FADE_FROM = 0.75;
+
+/** Point the shared crop shader at the camera. Call once per frame, before updating fields. */
+export function setCropViewer(v: CropViewer): void {
+  const far = v.quality.cropDistance;
+  cropView.value.set(v.x, v.z, far * FADE_FROM, far);
+}
+
+interface Chunk {
+  tiles: number[];
+  minX: number; maxX: number; minZ: number; maxZ: number;
+  bounds: THREE.Sphere;
+  /** One instanced mesh per crop/stage code seen here so far. */
+  meshes: Map<number, THREE.InstancedMesh>;
+  dirty: boolean;
+  growing: boolean;
+}
+
 /** Renders one field: a soil texture with per-tile states and instanced crop models per crop and stage. */
 export class FieldView {
   readonly group = new THREE.Group();
   private data: Uint8Array;
   private texture: THREE.DataTexture;
-  /** One instanced mesh per [crop][stage]. */
-  private crops: THREE.InstancedMesh[][];
+  private chunks: Chunk[] = [];
+  /** Last drawn state, crop and fertilizer per tile, to find what changed. */
+  private drawn: Int16Array;
   /** Last rendered crop/stage code per tile, so the soil can be repainted when a stage changes. */
   private tileStage: Uint8Array;
   private sign: THREE.Group;
   private lastVersion = -1;
   private lastOwned: boolean | null = null;
-  private cropTimer = 0;
+  private nextChunk = 0;
+  private refresh = 0;
   private tmpM = new THREE.Matrix4();
   private tmpC = new THREE.Color();
   private tint = new THREE.Color();
@@ -73,32 +108,33 @@ export class FieldView {
     border.receiveShadow = true;
     this.group.add(border);
 
+    this.drawn = new Int16Array(field.size).fill(-1);
     this.tileStage = new Uint8Array(field.size).fill(NO_STAGE);
-    const { color, depth } = cropMaterials();
-    const capacity = field.size * ROW_Z.length;
-    // Every instance stays inside the field, so one fixed bounding sphere avoids recomputing it.
-    const bounds = new THREE.Sphere(
-      new THREE.Vector3(field.x + field.width / 2, 1, field.z + field.depth / 2),
-      Math.hypot(field.width, field.depth) / 2 + 2,
-    );
-    this.crops = cropGeometries().map((stages) => stages.map((geo) => {
-      const mesh = new THREE.InstancedMesh(geo, color, capacity);
-      mesh.customDepthMaterial = depth;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.setColorAt(0, this.tmpC.setHex(0xffffff)); // allocate instanceColor before first render
-      mesh.boundingSphere = bounds;
-      mesh.count = 0;
-      this.group.add(mesh);
-      return mesh;
-    }));
+    for (let r0 = 0; r0 < field.rows; r0 += CHUNK) {
+      for (let c0 = 0; c0 < field.cols; c0 += CHUNK) this.chunks.push(this.makeChunk(c0, r0));
+    }
 
     this.sign = new THREE.Group();
     this.group.add(this.sign);
   }
 
-  update(dt: number): void {
+  private makeChunk(c0: number, r0: number): Chunk {
+    const f = this.field;
+    const c1 = Math.min(f.cols, c0 + CHUNK), r1 = Math.min(f.rows, r0 + CHUNK);
+    const tiles: number[] = [];
+    for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) tiles.push(r * f.cols + c);
+    const minX = f.x + c0 * TILE_SIZE, maxX = f.x + c1 * TILE_SIZE;
+    const minZ = f.z + r0 * TILE_SIZE, maxZ = f.z + r1 * TILE_SIZE;
+    return {
+      tiles, minX, maxX, minZ, maxZ,
+      bounds: new THREE.Sphere(
+        new THREE.Vector3((minX + maxX) / 2, 1, (minZ + maxZ) / 2), Math.hypot(maxX - minX, maxZ - minZ) / 2 + 2,
+      ),
+      meshes: new Map(), dirty: true, growing: false,
+    };
+  }
+
+  update(dt: number, viewer: CropViewer | null = null): void {
     windTime.value = performance.now() / 1000;
     const f = this.field;
     if (f.owned !== this.lastOwned) {
@@ -107,15 +143,52 @@ export class FieldView {
     }
     if (f.version !== this.lastVersion) {
       this.lastVersion = f.version;
-      this.updateCrops();
-      this.paintTexture();
-      this.cropTimer = 0;
-      return;
+      this.findChanges();
     }
-    this.cropTimer += dt;
-    if (this.cropTimer > 0.25) {
-      this.cropTimer = 0;
-      if (this.updateCrops()) this.paintTexture();
+    // Growth is slow, so redraw it a chunk or so at a time rather than all at once.
+    this.refresh = Math.min(this.chunks.length, this.refresh + (this.chunks.length * dt) / GROWTH_REFRESH);
+    for (; this.refresh >= 1; this.refresh--) {
+      const chunk = this.chunks[this.nextChunk];
+      this.nextChunk = (this.nextChunk + 1) % this.chunks.length;
+      if (chunk.growing) chunk.dirty = true;
+    }
+    for (const chunk of this.chunks) {
+      if (chunk.dirty) this.layOut(chunk);
+      this.setDetail(chunk, viewer);
+    }
+  }
+
+  /** Repaint tiles whose state changed and mark their chunks to be laid out again. */
+  private findChanges(): void {
+    const f = this.field;
+    for (const chunk of this.chunks) {
+      for (const i of chunk.tiles) {
+        const now = f.state[i] | (f.fert[i] << 3) | (f.crop[i] << 4);
+        if (this.drawn[i] === now) continue;
+        this.drawn[i] = now;
+        chunk.dirty = true;
+        this.paintTile(i);
+      }
+    }
+  }
+
+  /** Choose the model detail, visibility and shadows for a chunk from its distance to the camera. */
+  private setDetail(chunk: Chunk, viewer: CropViewer | null): void {
+    let tier = 0, visible = true, shadows = true;
+    if (viewer) {
+      const q = viewer.quality;
+      const dx = Math.max(chunk.minX - viewer.x, 0, viewer.x - chunk.maxX);
+      const dz = Math.max(chunk.minZ - viewer.z, 0, viewer.z - chunk.maxZ);
+      const flat = Math.hypot(dx, dz), dist = Math.hypot(flat, viewer.y);
+      tier = dist < q.cropLod[0] ? 0 : dist < q.cropLod[1] ? 1 : 2;
+      visible = flat < q.cropDistance;
+      shadows = dist < q.cropShadows;
+    }
+    for (const [code, m] of chunk.meshes) {
+      m.visible = visible && m.count > 0;
+      if (!m.visible) continue;
+      m.castShadow = shadows;
+      m.geometry = cropLods(cropGeometries()[code >> 2][code & 3])[tier];
     }
   }
 
@@ -132,68 +205,81 @@ export class FieldView {
     this.sign.add(post, label);
   }
 
-  private paintTexture(): void {
+  private paintTile(i: number): void {
     const f = this.field;
     const w = f.cols * PX;
-    for (let r = 0; r < f.rows; r++) {
-      // Texture v=0 is at the plane's +Z edge after rotation, so flip rows.
-      const tr = f.rows - 1 - r;
-      for (let c = 0; c < f.cols; c++) {
-        const i = r * f.cols + c;
-        const s = f.state[i] as TileState;
-        // Rough, darker grass where a boulder sits.
-        let base = f.blocked[i] ? ROUGH : SOIL[s];
-        const code = this.tileStage[i];
-        if (code !== NO_STAGE) {
-          const [tr0, tg, tb, k] = GROUND_TINT[CROP_IDS[code >> 2]][code & 3];
-          base = [base[0] + (tr0 - base[0]) * k, base[1] + (tg - base[1]) * k, base[2] + (tb - base[2]) * k];
+    const c = i % f.cols;
+    // Texture v=0 is at the plane's +Z edge after rotation, so flip rows.
+    const tr = f.rows - 1 - Math.floor(i / f.cols);
+    const s = f.state[i] as TileState;
+    // Rough, darker grass where a boulder sits.
+    let base = f.blocked[i] ? ROUGH : SOIL[s];
+    const code = this.tileStage[i];
+    if (code !== NO_STAGE) {
+      const [tr0, tg, tb, k] = GROUND_TINT[CROP_IDS[code >> 2]][code & 3];
+      base = [base[0] + (tr0 - base[0]) * k, base[1] + (tg - base[1]) * k, base[2] + (tb - base[2]) * k];
+    }
+    for (let py = 0; py < PX; py++) {
+      for (let px = 0; px < PX; px++) {
+        const X = c * PX + px, Y = tr * PX + py;
+        let k = 0.88 + hash(X * 7919 + Y * 104729) * 0.2;
+        if (s === TileState.Plowed || s === TileState.Seeded || s === TileState.Ripe) {
+          if (py % 2 === 0) k *= 0.82; // furrows
+        } else if (s === TileState.Stubble && px % 2 === 0) {
+          k *= 0.9;
         }
-        for (let py = 0; py < PX; py++) {
-          for (let px = 0; px < PX; px++) {
-            const X = c * PX + px, Y = tr * PX + py;
-            let k = 0.88 + hash(X * 7919 + Y * 104729) * 0.2;
-            if (s === TileState.Plowed || s === TileState.Seeded || s === TileState.Ripe) {
-              if (py % 2 === 0) k *= 0.82; // furrows
-            } else if (s === TileState.Stubble && px % 2 === 0) {
-              k *= 0.9;
-            }
-            // Fertilized soil reads darker and richer.
-            if (f.fert[i]) k *= 0.78;
-            const o = (Y * w + X) * 4;
-            this.data[o] = Math.min(255, base[0] * k);
-            this.data[o + 1] = Math.min(255, base[1] * k);
-            this.data[o + 2] = Math.min(255, base[2] * k);
-            this.data[o + 3] = 255;
-          }
-        }
+        // Fertilized soil reads darker and richer.
+        if (f.fert[i]) k *= 0.78;
+        const o = (Y * w + X) * 4;
+        this.data[o] = Math.min(255, base[0] * k);
+        this.data[o + 1] = Math.min(255, base[1] * k);
+        this.data[o + 2] = Math.min(255, base[2] * k);
+        this.data[o + 3] = 255;
       }
     }
     this.texture.needsUpdate = true;
   }
 
-  /** Lay out crop instances. Returns true if any tile changed crop stage (soil needs repainting). */
-  private updateCrops(): boolean {
+  private setTileStage(i: number, code: number): void {
+    if (this.tileStage[i] === code) return;
+    this.tileStage[i] = code;
+    this.paintTile(i);
+  }
+
+  private chunkMesh(chunk: Chunk, code: number): THREE.InstancedMesh {
+    let mesh = chunk.meshes.get(code);
+    if (mesh) return mesh;
+    const { color, depth } = cropMaterials();
+    mesh = new THREE.InstancedMesh(cropGeometries()[code >> 2][code & 3], color, chunk.tiles.length * ROW_Z.length);
+    mesh.customDepthMaterial = depth;
+    mesh.receiveShadow = true;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.setColorAt(0, this.tmpC.setHex(0xffffff)); // allocate instanceColor before first render
+    mesh.boundingSphere = chunk.bounds;
+    mesh.count = 0;
+    chunk.meshes.set(code, mesh);
+    this.group.add(mesh);
+    return mesh;
+  }
+
+  /** Place the crop instances of one chunk. */
+  private layOut(chunk: Chunk): void {
     const f = this.field;
-    for (const stages of this.crops) for (const m of stages) m.count = 0;
-    let stageChanged = false;
-    for (let i = 0; i < f.size; i++) {
+    chunk.dirty = chunk.growing = false;
+    for (const m of chunk.meshes.values()) m.count = 0;
+    for (const i of chunk.tiles) {
       const s = f.state[i];
       if (s !== TileState.Seeded && s !== TileState.Ripe) {
-        if (this.tileStage[i] !== NO_STAGE) {
-          this.tileStage[i] = NO_STAGE;
-          stageChanged = true;
-        }
+        this.setTileStage(i, NO_STAGE);
         continue;
       }
+      if (s === TileState.Seeded) chunk.growing = true;
       const ci = f.crop[i];
       const id: CropId = CROP_IDS[ci];
       const { stage, t } = cropStage(f.growth[i], s === TileState.Ripe);
       const code = (ci << 2) | stage;
-      if (this.tileStage[i] !== code) {
-        this.tileStage[i] = code;
-        stageChanged = true;
-      }
-      const mesh = this.crops[ci][stage];
+      this.setTileStage(i, code);
+      const mesh = this.chunkMesh(chunk, code);
       const grow = stageScale(stage, t);
       // Late in the mature stage the crop starts turning towards its ripe colour.
       const turnHex = TURN_TINT[id];
@@ -216,14 +302,10 @@ export class FieldView {
         mesh.setColorAt(n, this.tmpC);
       }
     }
-    for (const stages of this.crops) {
-      for (const m of stages) {
-        m.visible = m.count > 0;
-        if (!m.visible) continue;
-        m.instanceMatrix.needsUpdate = true;
-        if (m.instanceColor) m.instanceColor.needsUpdate = true;
-      }
+    for (const m of chunk.meshes.values()) {
+      if (m.count === 0) continue;
+      m.instanceMatrix.needsUpdate = true;
+      m.instanceColor!.needsUpdate = true;
     }
-    return stageChanged;
   }
 }

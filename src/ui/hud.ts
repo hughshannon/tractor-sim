@@ -69,6 +69,7 @@ export class Hud {
           ['1 - 7', 'Seed: wheat, corn, canola, potatoes, tomatoes, pumpkins, sunflowers'],
           ['C', 'Camera: chase / cab / overhead'],
           ['M', 'Mute / unmute sound'],
+          ['G', 'Graphics detail: auto / low / medium / high'],
           ['Mouse wheel', 'Zoom'],
           ['Mouse drag', 'Look around (cab view)'],
           ['H', 'Show / hide this help'],

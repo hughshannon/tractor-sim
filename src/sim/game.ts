@@ -106,6 +106,8 @@ export class Game {
   workingNow = false;
   /** Optional listener for sound/effects; the sim never depends on it. */
   onEvent: ((e: GameEvent) => void) | null = null;
+  /** Optional listener told about each tile an implement changes. `crop` is what was seeded, sprayed or cut. */
+  onWork: ((field: Field, tile: number, kind: ImplementDef['kind'], crop: CropId | null) => void) | null = null;
   private lastNotice = new Map<string, number>();
   private lastBump = -10;
   private nextCustomer = 1;
@@ -459,7 +461,7 @@ export class Game {
           this.notify('Plowing destroys crops. Harvest first!', 'warn', 8);
           return true;
         }
-        field.plow(i);
+        if (field.plow(i)) this.onWork?.(field, i, imp.kind, null);
         return true;
       case 'seeder': {
         if (field.state[i] !== TileState.Plowed) return true;
@@ -468,7 +470,10 @@ export class Game {
           this.notify(`Not enough money for seed.${this.bankHint()}`, 'warn');
           return false;
         }
-        if (field.seed(i, this.seedCrop)) this.money -= cost;
+        if (field.seed(i, this.seedCrop)) {
+          this.money -= cost;
+          this.onWork?.(field, i, imp.kind, this.seedCrop);
+        }
         return true;
       }
       case 'sprayer': {
@@ -477,7 +482,10 @@ export class Game {
           this.notify(`Not enough money for fertilizer.${this.bankHint()}`, 'warn');
           return false;
         }
-        if (field.fertilize(i)) this.money -= FERTILIZER_COST_PER_TILE;
+        if (field.fertilize(i)) {
+          this.money -= FERTILIZER_COST_PER_TILE;
+          this.onWork?.(field, i, imp.kind, field.cropAt(i));
+        }
         return true;
       }
       case 'harvester': {
@@ -496,6 +504,7 @@ export class Game {
         this.grain.crop = r.crop;
         this.grain.amount += r.amount;
         this.stats.harvested += r.amount;
+        this.onWork?.(field, i, imp.kind, r.crop);
         return true;
       }
     }

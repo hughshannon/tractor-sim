@@ -48,6 +48,8 @@ const PUFFS = 5;
 const CLOUD_SPAN = 420;
 const CLOUD_FADE = 70;
 const CLOUD_SPEED = 1.6;
+/** Low enough to show in the chase view, which sees only the bottom of the sky. */
+const CLOUD_BASE = 52;
 
 interface Puff { x: number; y: number; z: number; dx: number; dy: number; dz: number; sx: number; sy: number; sz: number; yaw: number }
 
@@ -79,18 +81,18 @@ export class Sky {
       new THREE.SphereGeometry(DOME_RADIUS, 32, 20),
       new THREE.ShaderMaterial({
         uniforms: this.uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT,
-        side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, dithering: true,
+        side: THREE.BackSide, depthWrite: false, fog: false, dithering: true,
       }),
     );
-    this.dome.renderOrder = -2;
+    // Drawn after the land, so only sky that is actually visible gets shaded.
+    this.dome.renderOrder = 10;
     this.dome.frustumCulled = false;
 
     for (let i = 0; i < CLOUDS; i++) {
       const h = (k: number) => hash(i * 41 + k + 9001);
       const x = (h(0) * 2 - 1) * CLOUD_SPAN;
       const z = (h(1) * 2 - 1) * CLOUD_SPAN;
-      // Low enough to show in the chase view, which sees only the bottom of the sky.
-      const y = 52 + h(2) * 40;
+      const y = CLOUD_BASE + h(2) * 40;
       const size = 9 + h(3) * 11;
       for (let k = 0; k < PUFFS; k++) {
         const g = (n: number) => h(10 + k * 5 + n);
@@ -123,7 +125,9 @@ export class Sky {
     u.night.value = night;
     this.dome.position.copy(camera);
     this.cloudMat.emissive.copy(pal.cloud);
-    this.driftClouds(seconds);
+    // The overhead camera can climb above the clouds, where they would only hide the farm.
+    this.clouds.visible = camera.y < CLOUD_BASE - 10;
+    if (this.clouds.visible) this.driftClouds(seconds);
   }
 
   private driftClouds(seconds: number): void {
