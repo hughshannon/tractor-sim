@@ -10,6 +10,10 @@ import {
 } from './equipment';
 import { BUILDINGS, STORAGE_LEVELS, WORLD_HALF, createFields, zoneAt, type Zone } from './farm';
 import { Field, TileState, type Obstacle } from './field';
+import {
+  BAYS, BAY_Z, HITCH_ANGLE, HITCH_DISTANCE, HITCH_SPEED, IMPLEMENT_SPOTS, SHED_WALLS,
+  angleBetween, bayAt, hitchPose, isHome, setDown, type ParkedTractor, type Pose,
+} from './machinery';
 import { priceAt } from './market';
 import { StandShift } from './shift';
 import {
@@ -23,6 +27,7 @@ const LOAN_RATE_PER_SECOND = LOAN_RATE / DAY_LENGTH;
 const money = (n: number) => `$${Math.floor(n).toLocaleString()}`;
 export const START_MONEY = 3000;
 const TRACTOR_RADIUS = 1.6;
+const PARKED_RADIUS = 1.4;
 const EMPTY_TANK_SPEED = 2;
 /** The farmer on foot. */
 const FARMER_RADIUS = 0.4;
@@ -65,6 +70,12 @@ export class Game {
   ownedTractors = new Set<string>(['basic']);
   ownedImplements = new Set<string>(['plow_s', 'seeder_s', 'harvester_s']);
   attached: string | null = 'harvester_s';
+  /** Owned tractors standing in the machinery shed: every one except the one being driven. */
+  parkedTractors = new Map<string, ParkedTractor>();
+  /** Where every owned implement that is not hitched is standing. */
+  parkedImplements = new Map<string, Pose>([
+    ['plow_s', { ...IMPLEMENT_SPOTS.plow_s }], ['seeder_s', { ...IMPLEMENT_SPOTS.seeder_s }],
+  ]);
   lowered = false;
   /** 0 = raised, 1 = lowered; animated. */
   lowerAnim = 0;
@@ -267,6 +278,10 @@ export class Game {
     const impactSpeed = Math.abs(this.tractor.speed);
     let hit = false;
     for (const b of BUILDINGS) hit = resolveBox(this.tractor, TRACTOR_RADIUS, b.box) || hit;
+    for (const w of SHED_WALLS) hit = resolveBox(this.tractor, TRACTOR_RADIUS, w) || hit;
+    for (const p of this.parkedTractors.values()) {
+      hit = resolveCircle(this.tractor, TRACTOR_RADIUS, { x: BAYS[p.bay], z: BAY_Z, radius: PARKED_RADIUS }) || hit;
+    }
     for (const b of this.boulders) hit = resolveCircle(this.tractor, TRACTOR_RADIUS, b) || hit;
     const t = this.tractor;
     if (this.implementHitsBoulder()) {
@@ -326,6 +341,10 @@ export class Game {
   private blockFarmer(f: TractorState): boolean {
     let hit = false;
     for (const b of BUILDINGS) hit = resolveBox(f, FARMER_RADIUS, b.box) || hit;
+    for (const w of SHED_WALLS) hit = resolveBox(f, FARMER_RADIUS, w) || hit;
+    for (const p of this.parkedTractors.values()) {
+      hit = resolveCircle(f, FARMER_RADIUS, { x: BAYS[p.bay], z: BAY_Z, radius: PARKED_RADIUS }) || hit;
+    }
     for (const b of this.boulders) hit = resolveCircle(f, FARMER_RADIUS, b) || hit;
     const lim = WORLD_HALF - 1;
     if (Math.abs(f.x) > lim || Math.abs(f.z) > lim) {
@@ -485,7 +504,7 @@ export class Game {
   toggleLower(): void {
     if (this.farmer) return;
     if (!this.implement) {
-      this.notify('No implement attached. Visit the garage.', 'warn');
+      this.notify('No implement hitched. Pick one up in the implement yard, south of the garage.', 'warn');
       return;
     }
     this.lowered = !this.lowered;
@@ -496,7 +515,7 @@ export class Game {
    * Context action for the zone the tractor is in. Returns which panel should open, if any.
    * Without storage the silo sells straight from the tank; with storage it opens the silo panel.
    */
-  interact(): 'shop' | 'silo' | 'bank' | 'stand' | null {
+  interact(): 'shop' | 'silo' | 'bank' | 'stand' | 'machinery' | null {
     const z = this.zone;
     if (this.farmer) {
       if (this.atStand) {
@@ -508,6 +527,7 @@ export class Game {
       if (z) this.notify('Bring the tractor here to use this.', 'info');
       return null;
     }
+    if (this.bay !== null) return 'machinery';
     if (!z) return null;
     if (z.id === 'shed') return 'shop';
     if (z.id === 'bank') return 'bank';
@@ -642,49 +662,120 @@ export class Game {
     if (fail) return fail;
     this.ownedImplements.add(id);
     this.implementCondition.set(id, 1);
+    this.parkedImplements.set(id, { ...IMPLEMENT_SPOTS[id] });
     this.emit('buy');
-    return { ok: true, text: `Bought ${def.name}.` };
+    return { ok: true, text: `Bought ${def.name}. It is waiting in the implement yard.` };
   }
 
+  /** Couple an implement to the tractor, or uncouple the current one (null) and leave it standing where it is. */
   attach(id: string | null): ActionResult {
     if (id !== null && !this.ownedImplements.has(id)) return { ok: false, text: 'You do not own that implement.' };
     if (id !== null && !canPull(this.tractorDef, IMPLEMENTS[id])) {
       return { ok: false, text: `The ${IMPLEMENTS[id].name} needs ${IMPLEMENTS[id].power} hp. The ${this.tractorDef.name} has ${this.tractorDef.power} hp.` };
     }
+    const old = this.implement;
+    if (old && old.id !== id) {
+      this.parkedImplements.set(old.id, setDown(old.id, { ...this.implementPos(), heading: this.tractor.heading }));
+    }
+    if (id) this.parkedImplements.delete(id);
     this.attached = id;
     this.emit('attach');
     this.lowered = false;
     this.lowerAnim = 0;
-    return { ok: true, text: id ? `Attached ${IMPLEMENTS[id].name}.` : 'Detached implement.' };
+    return { ok: true, text: id ? `Hitched the ${IMPLEMENTS[id].name}.` : old ? `Unhitched the ${old.name}.` : 'Nothing is hitched.' };
+  }
+
+  // ---- Machinery shed & implement yard ----------------------------------------------------
+
+  /** The shed bay the tractor is standing in, if any. */
+  get bay(): number | null {
+    return bayAt(this.tractor.x, this.tractor.z);
+  }
+
+  /** The parked implement the tractor is lined up with, closest first. Null while something is hitched. */
+  get hitchTarget(): string | null {
+    if (this.attached) return null;
+    const t = this.tractor;
+    let best: string | null = null;
+    let bestDistance = HITCH_DISTANCE;
+    for (const [id, pose] of this.parkedImplements) {
+      const h = hitchPose(id, pose);
+      const d = Math.hypot(t.x - h.x, t.z - h.z);
+      if (d <= bestDistance && angleBetween(t.heading, h.heading) <= HITCH_ANGLE) {
+        best = id;
+        bestDistance = d;
+      }
+    }
+    return best;
+  }
+
+  /** Hitch the implement the tractor is lined up with, or unhitch the current one on the spot. */
+  toggleHitch(): ActionResult {
+    if (this.farmer) return { ok: false, text: 'Get back in the tractor to hitch or unhitch implements.' };
+    if (!this.attached && !this.hitchTarget) {
+      return { ok: false, text: 'Nothing to hitch here. Line the tractor up with an implement in the yard, south of the garage.' };
+    }
+    if (Math.abs(this.tractor.speed) > HITCH_SPEED) return { ok: false, text: 'Stop the tractor first.' };
+    if (!this.attached) return this.attach(this.hitchTarget);
+    if (this.bay !== null) return { ok: true, text: this.sendHome() };
+    return this.attach(null);
+  }
+
+  /** Unhitch the current implement straight onto its yard spot: there is no room for it in the shed. */
+  private sendHome(): string {
+    const { id, name } = this.implement!;
+    this.attach(null);
+    this.parkedImplements.set(id, { ...IMPLEMENT_SPOTS[id] });
+    return `The ${name} was put back in the implement yard.`;
+  }
+
+  /** Have an implement that was left out somewhere brought back to its spot in the yard. */
+  returnImplement(id: string): ActionResult {
+    const pose = this.parkedImplements.get(id);
+    if (!pose) return { ok: false, text: 'That implement is not parked anywhere.' };
+    const { name } = IMPLEMENTS[id];
+    if (isHome(id, pose)) return { ok: false, text: `The ${name} is already in the implement yard.` };
+    this.parkedImplements.set(id, { ...IMPLEMENT_SPOTS[id] });
+    return { ok: true, text: `The ${name} was brought back to the implement yard.` };
   }
 
   buyTractor(id: string): ActionResult {
     const def = TRACTORS[id];
     if (!def) return { ok: false, text: 'Unknown tractor.' };
     if (this.ownedTractors.has(id)) return { ok: false, text: `You already own the ${def.name}.` };
+    // One bay per tractor model, and the one being driven needs none, so there is always room.
+    const taken = new Set([...this.parkedTractors.values()].map((p) => p.bay));
+    const free = BAYS.map((_, i) => i).filter((i) => !taken.has(i));
+    const bay = free.find((i) => i !== this.bay) ?? free[0];
     const fail = this.spend(def.price, def.name);
     if (fail) return fail;
     this.ownedTractors.add(id);
     this.tractorCondition.set(id, 1);
+    this.parkedTractors.set(id, { bay, fuel: def.fuelCapacity, grain: { crop: null, amount: 0 } });
     this.emit('buy');
-    return this.selectTractor(id);
+    return { ok: true, text: `Bought the ${def.name}. It is waiting in the machinery shed.` };
   }
 
+  /**
+   * Park the current tractor in the shed bay it is standing in and climb into another one. Each tractor keeps
+   * its own fuel and tank; an implement still hitched goes back to its spot in the yard.
+   */
   selectTractor(id: string): ActionResult {
     if (!this.ownedTractors.has(id)) return { ok: false, text: 'You do not own that tractor.' };
-    if (this.grain.amount > 0 && this.grain.amount > TRACTORS[id].grainCapacity) {
-      return { ok: false, text: 'Sell your grain before switching tractors.' };
-    }
+    if (id === this.tractorId) return { ok: false, text: `You are already driving the ${this.tractorDef.name}.` };
+    const bay = this.bay;
+    if (bay === null) return { ok: false, text: 'Park in an empty bay of the machinery shed to change tractors.' };
+    const next = this.parkedTractors.get(id);
+    if (!next || [...this.parkedTractors.values()].some((p) => p.bay === bay)) return { ok: false, text: 'This bay is taken. Park in an empty one.' };
+    const left = this.implement ? ` ${this.sendHome()}` : '';
+    const old = this.tractorDef.name;
+    this.parkedTractors.set(this.tractorId, { bay, fuel: this.fuel, grain: this.grain });
+    this.parkedTractors.delete(id);
     this.tractorId = id;
-    this.fuel = Math.min(this.fuel, this.tractorDef.fuelCapacity);
-    const imp = this.implement;
-    if (imp && !canPull(this.tractorDef, imp)) {
-      this.attached = null;
-      this.lowered = false;
-      this.lowerAnim = 0;
-      return { ok: true, text: `Now driving the ${this.tractorDef.name}. It is too small for the ${imp.name}, so that was detached.` };
-    }
-    return { ok: true, text: `Now driving the ${this.tractorDef.name}.` };
+    this.fuel = next.fuel;
+    this.grain = next.grain;
+    this.tractor = createTractor(BAYS[next.bay], BAY_Z, 0);
+    return { ok: true, text: `Parked the ${old}. Now driving the ${this.tractorDef.name}.${left}` };
   }
 
   buyField(id: number): ActionResult {

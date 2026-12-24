@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { BUILDINGS, WORLD_HALF, ZONES, type Building } from '../sim/farm';
+import { COURT } from '../sim/machinery';
 import type { Field } from '../sim/field';
+import type { Canopy } from './cameraClearance';
 import { Lamps, glowMaterial, glowTexture } from './lighting';
 import { box, cyl, hash, labelSprite, mat } from './util';
 
-export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): void {
+/** Build everything static. Returns the tree crowns, which the chase camera has to see over. */
+export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): Canopy[] {
   for (const b of BUILDINGS) if (b.kind !== 'stand') scene.add(buildBuilding(b));
   buildFloodlights(scene, lamps);
   buildFieldLights(scene, fields, lamps);
@@ -44,12 +47,18 @@ export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): v
   dirt(5, 32, -36, -33);
   dirt(10, 5, -41, -47);
 
+  // The machinery court and its drive from the yard.
+  dirt(COURT.maxX - COURT.minX, COURT.maxZ - COURT.minZ, (COURT.minX + COURT.maxX) / 2, (COURT.minZ + COURT.maxZ) / 2, 0xb09c72);
+  dirt(7, 6, 5.5, -20);
+
   // Trees on the outskirts, avoiding fields and the yard.
   const trunks: THREE.Matrix4[] = [];
   const crowns: THREE.Matrix4[] = [];
+  const canopies: Canopy[] = [];
   const m = new THREE.Matrix4();
   const blocked = (x: number, z: number) =>
     (Math.abs(x) < 42 && z > -24 && z < 14) ||
+    (x > COURT.minX - 4 && x < COURT.maxX + 4 && z > COURT.minZ - 5 && z < COURT.maxZ + 5) ||
     Math.abs(z - 10) < 4 ||
     (Math.abs(x - 36) < 4 && z < -14 && z > -42) || (Math.abs(x + 36) < 4 && z < -14 && z > -50) ||
     fields.some((f) => x > f.x - 5 && x < f.x + f.width + 5 && z > f.z - 5 && z < f.z + f.depth + 5);
@@ -64,6 +73,7 @@ export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): v
     trunks.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 1 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s, s)));
     m.compose(new THREE.Vector3(x, 3.6 * s, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), hash(i)), new THREE.Vector3(s, s, s));
     crowns.push(m.clone());
+    canopies.push({ x, z, radius: 2.2 * s });
   }
   const trunkMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.35, 2, 6), mat(0x6b4a2b), trunks.length);
   const crownMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.2, 0), mat(0x3f7a2e), crowns.length);
@@ -78,6 +88,7 @@ export function buildWorld(scene: THREE.Scene, fields: Field[], lamps: Lamps): v
     im.receiveShadow = true;
     scene.add(im);
   }
+  return canopies;
 }
 
 function buildBuilding(b: Building): THREE.Group {
@@ -216,6 +227,9 @@ function buildFloodlights(scene: THREE.Scene, lamps: Lamps): void {
   const arm = box(0.1, 0.1, 1.8, 0x5a5f66, 1.35, 5.35, -10.7);
   scene.add(pole, arm);
   floodlight(scene, lamps, v(1.35, 5.2, -9.8), v(0, 0, -7), { intensity: 70, angle: 0.8, reach: 25 });
+
+  // Machinery shed: over the middle bay post, lighting the court.
+  floodlight(scene, lamps, v(0, 5.6, -47.6), v(0, 0, -36), { intensity: 170, angle: 0.95, reach: 40 });
 
   // Lit office window at the silo.
   const win = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.8), lamps.lens(0x6f8796, 0xffd48a));

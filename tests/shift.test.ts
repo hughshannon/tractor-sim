@@ -3,6 +3,7 @@ import { PRODUCE_IDS } from '../src/sim/crops';
 import { DAY_LENGTH } from '../src/sim/daylight';
 import { BUILDINGS } from '../src/sim/farm';
 import { Game } from '../src/sim/game';
+import { BAYS, BAY_Z, SHED } from '../src/sim/machinery';
 import { decodeSave, snapshot } from '../src/sim/save';
 import { CRATE, HEARTS, LANES, SERVICE_BONUS, SHIFT_LENGTH, type ShiftCustomer, type StandShift } from '../src/sim/shift';
 import { resolveBox } from '../src/sim/tractor';
@@ -69,6 +70,22 @@ describe('getting out of the tractor', () => {
     Object.assign(g.farmer!, { x: -30, z: -2 });
     expect(g.interact()).toBe('bank');
     expect(decodeSave(JSON.stringify(snapshot(g))).farmer).toBeNull();
+  });
+});
+
+describe('on foot at the machinery shed', () => {
+  it('leaves the shed and hitching to the tractor, and stays outside the walls', () => {
+    const g = new Game();
+    Object.assign(g.tractor, { x: BAYS[1], z: BAY_Z, heading: 0 });
+    expect(g.interact()).toBe('machinery');
+    g.toggleOnFoot();
+    expect(g.interact()).toBeNull();
+    const attached = g.attached;
+    expect(g.toggleHitch().ok).toBe(false);
+    expect(g.attached).toBe(attached);
+    Object.assign(g.farmer!, { x: BAYS[3], z: BAY_Z, heading: Math.PI });
+    run(g, 4, { throttle: 1, steer: 0, brake: false });
+    expect(g.farmer!.z).toBeGreaterThan(SHED.minZ);
   });
 });
 

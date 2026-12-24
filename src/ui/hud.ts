@@ -1,5 +1,5 @@
 import { CROPS, CROP_IDS, FERTILIZER_BONUS, FERTILIZER_COST_PER_TILE, GRAIN_IDS, PRODUCE_IDS } from '../sim/crops';
-import { WEAR_THRESHOLD } from '../sim/equipment';
+import { IMPLEMENTS, WEAR_THRESHOLD, canPull } from '../sim/equipment';
 import { TileState } from '../sim/field';
 import { clockText, nightFactor } from '../sim/daylight';
 import { FUEL_PRICE, Game } from '../sim/game';
@@ -63,7 +63,8 @@ export class Hud {
           ['W A S D / Arrows', 'Drive & steer'],
           ['Shift', 'Brake'],
           ['Space', 'Lower / raise implement'],
-          ['E', 'Interact (garage, silo, fuel, bank, farm stand)'],
+          ['X', 'Hitch / unhitch an implement'],
+          ['E', 'Interact (garage, machinery shed, silo, fuel, bank, farm stand)'],
           ['F', 'Get out of / into the tractor (on foot: Shift to run)'],
           ['1 - 7', 'Seed: wheat, corn, canola, potatoes, tomatoes, pumpkins, sunflowers'],
           ['C', 'Camera: chase / cab / overhead'],
@@ -73,7 +74,7 @@ export class Hud {
           ['H', 'Show / hide this help'],
         ].map(([k, v]) => h('tr', {}, h('td.key', {}, k), h('td', {}, v))),
       ),
-      h('p.dim', {}, 'Cycle: harvest → plow → seed → (spray fertilizer) → wait → harvest. Swap implements, repair worn equipment and build grain storage at the garage.'),
+      h('p.dim', {}, 'Cycle: harvest → plow → seed → (spray fertilizer) → wait → harvest. The machinery shed and implement yard are south of the garage: park in a bay to change tractors, then drive up to an implement and press X to hitch it. Buy and repair equipment at the garage.'),
       h('button.btn', { onclick: () => this.toggleHelp(false) }, 'Start farming'),
     );
     root.append(stats, this.market, this.implementPanel, this.fieldEl, this.prompt, this.toasts, this.help);
@@ -111,7 +112,7 @@ export class Hud {
     const iw = g.implementWear;
     this.impName.textContent = imp ? `${imp.name} · ${Math.round(iw * 100)}%` : 'No implement';
     this.impName.classList.toggle('worn', imp !== null && iw < WEAR_THRESHOLD);
-    this.impState.textContent = !imp ? 'Attach one at the garage'
+    this.impState.textContent = !imp ? 'Hitch one in the implement yard [X]'
       : iw <= 0 ? '✖ BROKEN — repair at the garage'
         : g.lowered ? '▼ LOWERED — working' : '▲ Raised  [Space] to lower';
     this.impState.classList.toggle('on', g.lowered && iw > 0);
@@ -140,6 +141,12 @@ export class Hud {
     else if (zone?.id === 'bank') prompt = 'Press E to visit the bank (loans)';
     else if (zone?.id === 'stand') prompt = 'Press E to stock the farm stand, F to get out and serve customers';
     else if (zone?.id === 'fuel') prompt = `Press E to refuel ($${Math.ceil((def.fuelCapacity - g.fuel) * FUEL_PRICE)})`;
+    else if (g.bay !== null) prompt = 'Press E to park here and change tractor';
+    else if (!imp) {
+      const target = g.hitchTarget;
+      const t = target ? IMPLEMENTS[target] : null;
+      if (t) prompt = canPull(def, t) ? `Press X to hitch the ${t.name}` : `The ${t.name} needs a ${t.power} hp tractor`;
+    }
     this.prompt.textContent = prompt;
     this.prompt.style.display = prompt ? '' : 'none';
 

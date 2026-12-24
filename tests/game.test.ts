@@ -98,7 +98,7 @@ describe('Game', () => {
     expect(g.buyImplement('harvester_l').ok).toBe(false);
     expect(g.attach('harvester_l').ok).toBe(true);
     expect(g.buyTractor('pro').ok).toBe(true);
-    expect(g.tractorId).toBe('pro');
+    expect(g.parkedTractors.has('pro')).toBe(true);
     expect(g.buyField(2).ok).toBe(true);
     expect(g.fields[1].owned).toBe(true);
     expect(g.money).toBe(100000 - 9000 - 15000 - 12000);

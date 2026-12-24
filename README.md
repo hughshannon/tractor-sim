@@ -18,7 +18,8 @@ npm run dev        # http://localhost:5000
 | Shift | Brake |
 | Space | Lower / raise implement |
 | F | Get out of / into the tractor (on foot: W A S D to walk, Shift to run) |
-| E | Interact: garage & shop, sell grain at silo, refuel, bank, farm stand |
+| X | Hitch / unhitch an implement |
+| E | Interact: machinery shed, garage & shop, sell grain at silo, refuel, bank, farm stand |
 | 1 – 7 | Choose seed (wheat, corn, canola, potatoes, tomatoes, pumpkins, sunflowers) |
 | C | Cycle camera: chase / cab (first-person) / overhead |
 | Mouse wheel | Zoom |
@@ -27,7 +28,13 @@ npm run dev        # http://localhost:5000
 | H | Help |
 
 **Loop:** harvest ripe crops → sell at the silo → plow stubble → seed → (spray fertilizer) → wait for growth → harvest again.
-Swap implements (plow, seeder, sprayer, harvester) at the garage. Prices drift over time, so check the market panel before selling.
+Buy and repair equipment at the garage. Prices drift over time, so check the market panel before selling.
+
+**Machinery shed & implement yard** (south of the garage): drive into an empty bay of the shed and press E to park and
+climb into another tractor. Each tractor keeps its own fuel and tank. Then drive to an implement and press X to hitch it:
+a painted outline shows where to stand and which way to face, and turns green when you are lined up. Reverse up to plows,
+seeders and sprayers; drive forward up to harvesters. X also unhitches, leaving the implement where it stands. The garage
+can bring back anything left out on the farm. New tractors and implements are delivered here.
 
 **Spending money:**
 - **Sprayer** (6/12/18 m): fertilize growing crops for $2/tile to get +40% yield.
@@ -92,5 +99,6 @@ and use **Deploy → Static** (build: `npm ci && npm run build`, public dir: `di
 - [x] M4 Economy, HUD, shop
 - [x] Synthesised sound (engine, implements, effects, ambience)
 - [x] Day/night cycle (10-minute days, floodlit yard, tractor headlights & work lights, field-edge lights)
+- [x] Gradient sky with sun, moon and drifting clouds; low chase camera that rises while working
 - [ ] M5 Seasons, weather, save/load
 - [ ] M6 Particles, minimap, touch controls
